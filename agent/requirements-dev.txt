@@ -1,3 +1,6 @@
 -r requirements.txt
 pytest
 httpx
+
+# Retain the historical Anthropic wire regression fixture; production does not import it.
+langchain-anthropic==1.7.12

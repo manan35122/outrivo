@@ -6,8 +6,8 @@
                 +-> END   (blocked: injection, other user's data, off-topic)
 
 Nodes:
-  guard   Guard Agent      rules first, then a tiny ON/OFF classifier call only when unclear
-  agent   Outreach Agent   the main model (claude-haiku-5-5) with the 5 tools bound
+  guard   Guard Agent      rules first, then an ON/OFF classifier call only when unclear
+  agent   Outreach Agent   the primary/fallback models with the 5 tools bound
   tools   Tool Executor    runs the model's tool calls, one at a time, with user_id from config
   memory  Memory Agent     extracts durable business facts and saves them per user_id
 

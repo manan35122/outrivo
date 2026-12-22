@@ -12,10 +12,11 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 - [x] Project skeleton, schema, docs
 - [x] **Tools:** 5 tools, demo lead dataset, Postgres layer
 - [x] **Middleware:** request context, validation, rate limit, budget guard, usage tracking
-- [x] **LangGraph agent:** Guard, Outreach Agent, Tool Executor, Memory Agent; short-term memory (Postgres checkpointer), long-term memory (per user), history trimming, `/chat` wired (123 tests)
-- [x] **Verified against the real Claude API:** `python -m app.selfcheck` passes (all steps)
-- [x] **Deployed:** agent API live on Render (free tier) with Neon Postgres
-- [x] **Benchmark:** 10/10 own tests pass on the live API (see Benchmark)
+- [x] **LangGraph agent:** Guard, Outreach Agent, Tool Executor, Memory Agent; short-term memory (Postgres checkpointer), long-term memory (per user), history trimming, `/chat` wired
+- [x] **Primary/fallback model routing:** Qwen 3.8 27B (Groq) and GPT-OSS 120B (OpenRouter free variant)
+- [ ] **Verify new providers against the live APIs:** run `python -m app.selfcheck` with both keys
+- [x] **Existing deployment:** agent API on Render (free tier) with Neon Postgres; provider migration must be deployed separately
+- [x] **Historical Claude benchmark:** 10/10 own tests passed; rerun with the new models (see Benchmark)
 - [ ] Website: customer page and admin dashboard (Vercel)
 - [ ] Demo GIF and demo video
 
@@ -29,6 +30,20 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 | Ask before risky actions | `send_outreach` needs the user's confirmation, enforced on the server |
 | Remember users | Short-term memory per `thread_id`, long-term memory per `user_id` |
 
+## Model providers and failover
+
+| Role | Primary | Fallback |
+|---|---|---|
+| Outreach Agent | Groq: `qwen/qwen3.8-27b` | OpenRouter: `openai/gpt-oss-120b:free` |
+| Guard classifier | Same primary, small non-thinking budget | Same fallback, larger reasoning-aware budget |
+| Memory extractor | Same primary, JSON prompt | Same fallback, larger reasoning-aware budget |
+
+Add `GROQ_API_KEY` and `OPENROUTER_API_KEY` in a local ignored `.env` or Render's Environment settings. The OpenRouter model must end in `:free`; this avoids accidentally selecting a paid variant. Groq must be on its free plan to avoid charges. If only one key is configured, only that provider is used; both are needed for redundancy. On provider failures, rate limits, timeouts, malformed tool calls, empty or incomplete replies, the router tries the alternate model **for the current LLM call**, not the full graph. Completed tool actions are not replayed by the router. If both fail, the main agent returns the existing chat-shaped friendly error.
+
+The existing Anthropic checkpoint contents are translated into provider-neutral tool messages when switching providers. The 5 existing tools, database, and response contract are unchanged. API keys and provider exception details are never included in frontend responses. Free-tier quotas/availability are not guaranteed, and paid accounts are subject to their own costs.
+
+Setup links: [Groq keys](https://console.groq.com/keys), [OpenRouter keys](https://openrouter.ai/keys).
+
 ## Architecture
 
 ```mermaid
@@ -38,7 +53,7 @@ flowchart TD
     MW[HTTP middleware<br/>validate, rate limit, budget guard] --> API[FastAPI<br/>POST /chat, GET /health]
     API --> G[Guard Agent]
     G -->|blocked: injection, other user's data, off-topic| R[Refusal reply]
-    G -->|allowed| A[Outreach Agent<br/>claude-haiku-5-5]
+    G -->|allowed| A[Outreach Agent<br/>Qwen (Groq) / GPT-OSS (OpenRouter)]
     A -->|tool calls| T[Tool Executor<br/>5 tools]
     T -->|results| A
     A -->|final answer| M[Memory Agent<br/>saves business facts]
@@ -50,7 +65,7 @@ flowchart TD
 
 | Node | Job |
 |---|---|
-| **Guard Agent** (`guard`) | Regex rules for prompt injection and requests for other users' data (free). Then a keyword shortcut for obviously on-topic messages. Only unclear messages go to a tiny ON/OFF model call (5 output tokens). Blocked messages are removed from the stored thread. |
+| **Guard Agent** (`guard`) | Regex rules for prompt injection and requests for other users' data (free). Then a keyword shortcut for obviously on-topic messages. Only unclear messages go to a small ON/OFF model call (16 output tokens on the primary). Blocked messages are removed from the stored thread. |
 | **Outreach Agent** (`agent`) | The main model. Gets the system prompt, the user's long-term memories, and the trimmed thread; decides which tools to call and writes the reply. |
 | **Tool Executor** (`tools`) | Runs the model's tool calls one at a time, passing `user_id` from the server config. Bad arguments come back as an error the model can fix. |
 | **Memory Agent** (`memory`) | After the reply, when the user said something about themselves, a small model call extracts business facts and saves them per `user_id`. |
@@ -69,7 +84,7 @@ Per turn the agent can use at most **8 tool calls** (the demo needs 4: one searc
 
 How the tools stay safe:
 
-- **The model never chooses `user_id`.** It is read from the request config set by the server, so the tool schemas the model sees contain no `user_id`. Every SQL statement filters by it. A test checks the exact request the real Claude client sends.
+- **The model never chooses `user_id`.** It is read from the request config set by the server, so the tool schemas the model sees contain no `user_id`. Every SQL statement filters by it. Wire-level tests check the actual provider tool schemas.
 - **Confirmation gate for `send_outreach`.** The first call records a pending action and sends nothing. It only sends when the same ids are requested again in a **later** `/chat` request (a different `request_id`), meaning the user answered. The model cannot confirm its own question, even if a prompt injection tells it to. If request ids are missing, it never sends.
 - **`safe_tool` wrapper.** Any error becomes `{"error": "..."}` that the model can explain, so a tool failure never crashes the graph or becomes a 500.
 - **Demo data.** `search_leads` searches 32 fictional businesses in `agent/app/data/demo_leads.json` (8 industries, 5 cities). It is fast, free and repeatable, which keeps benchmark runs reliable and cheap. Searching twice never duplicates a lead.
@@ -120,7 +135,7 @@ Middleware means code that wraps every request or tool call, so the checks live 
 
 Request path: `CORS -> RequestContext -> ChatGuard -> FastAPI route -> graph -> tools`.
 
-**Budget guard.** Each chat turn is logged to `usage_log` with its estimated cost, using the official `claude-haiku-5-5` price ([pricing](https://platform.claude.com/docs/en/about-claude/pricing): $0.10 in / $0.50 out per million tokens, 5x for prompts over 100K tokens). The guard refuses politely when total estimated spend reaches `BUDGET_HARD_LIMIT_USD` (default $1.60, below the key's $2 limit) or one user passes `USER_DAILY_TOKEN_CAP` tokens in a day. If the budget check itself fails, the request is let through, so an outage does not take the agent down.
+**Budget guard.** Each chat turn is logged to `usage_log` with aggregate tokens, estimated cost, and a JSON breakdown by model/provider. The default prices are $0 for free-tier usage. Set actual Groq rates and a positive `BUDGET_HARD_LIMIT_USD` if switching to paid inference. The default monetary cap of 0 disables only the dollar check (old Claude spend must not block free requests); the daily user token cap still applies. Provider API quotas apply independently. A failed budget query is allowed through, as before.
 
 **Limits (configurable in `.env`):** 30 requests/min per user, 300/min per IP, 2,000 characters per message, 16 KB per body.
 
@@ -136,11 +151,12 @@ outrivo/
 │   ├── Dockerfile
 │   ├── requirements.txt / requirements-dev.txt
 │   ├── schema.sql            # Postgres tables
-│   ├── tests/                # pytest suite (123 tests)
+│   ├── tests/                # pytest suite
 │   └── app/
 │       ├── main.py           # /chat and /health, wires the middleware
 │       ├── middleware.py     # request context, validation, rate limit, budget guard
 │       ├── chat_service.py   # builds the graph, runs one turn, shapes the response
+│       ├── llm_provider.py   # Groq + OpenRouter, per-call fallback
 │       ├── graph.py          # the LangGraph: guard, agent, tools, memory
 │       ├── prompts.py        # system prompt, classifier and extractor prompts
 │       ├── safety.py         # Guard rules and secret redaction
@@ -169,7 +185,7 @@ outrivo/
    cd agent
    python -m venv .venv && source .venv/bin/activate
    pip install -r requirements-dev.txt
-   python -m app.selfcheck   # reads the .env in the repo root; checks env, database, your Claude key, and one real chat (costs < 1 cent)
+   python -m app.selfcheck   # verifies both configured providers separately and then runs real chat tests
    ```
 4. **Run the API**
    ```bash
@@ -178,7 +194,7 @@ outrivo/
    curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
      -d '{"user_id":"u1","thread_id":"t1","message":"Find me 3 dental clinics in Lahore"}'
    ```
-5. **Deploy:** agent to Hugging Face Spaces (Docker) or Render, website to Vercel. Set the same env vars in each dashboard.
+5. **Deploy:** agent to Hugging Face Spaces (Docker) or Render, website to Vercel. For Render, add the new keys as secret environment variables, set the model variables and the free-tier budget configuration. Apply the updated `agent/schema.sql` to Neon before redeploying, to enable per-provider usage details. Never put model keys in the frontend, GitHub, or a committed .env file.
 
 ## Tests
 
@@ -189,9 +205,11 @@ cd agent
 TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/outrivo_test python -m pytest -q
 ```
 
-Without `TEST_DATABASE_URL`, DB tests are skipped. With it, all 123 run. The model is replaced by a scripted fake in most tests, and two tests run the **real** `ChatAnthropic` client against a local fake of the Anthropic API to check the exact requests we send (tool schemas, tool results, token counts). Tests cannot prove how the real model behaves: that is what `selfcheck` and the benchmark are for.
+Without `TEST_DATABASE_URL`, DB tests are skipped. With it, all database-backed tests run. The model is replaced by a scripted fake in most tests, and wire tests exercise the real Groq/OpenRouter SDKs against local fake servers and retain the historical Claude wire fixture for regression coverage. They verify provider failover, tool schemas, tool results and token counts. Tests cannot prove how the real model behaves: that is what `selfcheck` and the benchmark are for.
 
-## Benchmark
+## Historical benchmark (Claude baseline)
+
+These results predate the open-weight model migration and do not measure Qwen or GPT-OSS. Rerun the suite after configuring both new providers.
 
 Our own 10 cases ([tests.json](tests.json)) run against the **live deployed API** (`https://outrivo.onrender.com`, Render free tier, `claude-haiku-5-5`) on 24 Nov 2026, one run:
 

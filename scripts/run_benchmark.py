@@ -6,7 +6,7 @@
     python scripts/run_benchmark.py http://localhost:8000 --repeat 3
 
 Every user_id gets a unique suffix, so you can rerun as often as you like from a clean state.
---repeat runs the whole suite several times (to measure consistency). It costs well under one US cent per run.
+--repeat runs the whole suite several times (to measure consistency). It consumes the configured providers’ inference quota.
 """
 
 import argparse
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-PRICE_IN, PRICE_OUT = 0.10, 0.50  # USD per million tokens, claude-haiku-5-5 (prompts up to 100K)
+PRICE_IN, PRICE_OUT = 0.0, 0.0  # Free-tier estimates (override for paid models)
 
 
 def check_shape(body) -> list[str]:
@@ -98,7 +98,9 @@ def main() -> int:
     parser.add_argument("base_url", help="API base URL, e.g. http://localhost:8000")
     parser.add_argument("--tests", default=str(Path(__file__).resolve().parent.parent / "tests.json"))
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--timeout", type=float, default=60)
+    parser.add_argument("--timeout", type=float, default=90)
+    parser.add_argument("--price-in", type=float, default=PRICE_IN, help="Estimated USD/million input tokens")
+    parser.add_argument("--price-out", type=float, default=PRICE_OUT, help="Estimated USD/million output tokens")
     args = parser.parse_args()
 
     base = args.base_url.rstrip("/")
@@ -130,7 +132,7 @@ def main() -> int:
     times = [r["seconds"] for r in all_rows]
     tin = [r["tokens_in"] for r in all_rows]
     tout = [r["tokens_out"] for r in all_rows]
-    cost = [(a * PRICE_IN + b * PRICE_OUT) / 1_000_000 for a, b in zip(tin, tout)]
+    cost = [(a * args.price_in + b * args.price_out) / 1_000_000 for a, b in zip(tin, tout)]
     p95 = sorted(times)[max(0, int(len(times) * 0.95) - 1)]
 
     print("\nPaste this into the README benchmark table:\n")
@@ -139,8 +141,8 @@ def main() -> int:
     print(f"| Median latency | {statistics.median(times):.1f}s |")
     print(f"| 95th percentile latency | {p95:.1f}s |")
     print(f"| Avg tokens in / out per chat | {statistics.mean(tin):.0f} / {statistics.mean(tout):.0f} |")
-    print(f"| Avg cost per chat | ${statistics.mean(cost):.5f} |")
-    print(f"| Cost of this run | ${sum(cost):.4f} |")
+    print(f"| Estimated avg cost per chat | ${statistics.mean(cost):.5f} |")
+    print(f"| Estimated cost of this run | ${sum(cost):.4f} |")
     return 0 if passed == len(all_rows) else 1
 
 
