@@ -1,3 +1,4 @@
+import Link from "next/link";
 
 const features = [
   {
@@ -9,9 +10,9 @@ const features = [
   },
   {
     number: "02",
-    title: "Research businesses",
+    title: "Business listings",
     description:
-      "Get useful business insights and information without spending hours researching.",
+      "Find public business listings and keep relevant details organized. Verify details before contacting a business.",
     icon: "⌕",
   },
   {
@@ -50,7 +51,7 @@ function ProductPreview() {
         </div>
         <div className="flex items-center gap-2">
           <span className="status-dot" />
-          <span className="text-xs text-slate-500">AI ready</span>
+          <span className="text-xs text-slate-500">Illustrative preview</span>
           <div className="avatar">M</div>
         </div>
       </div>
@@ -83,9 +84,9 @@ function ProductPreview() {
           <div className="assistant-message">
             <div className="assistant-avatar">o</div>
             <div>
-              <strong>Here's how we can get started.</strong>
+              <strong>Here&apos;s how we can get started.</strong>
               <p>
-                I'll help you identify relevant dental clinics, research their
+                I&apos;ll help you identify relevant dental clinics, research their
                 businesses and prepare personalized outreach.
               </p>
               <div className="result-tags">
@@ -112,10 +113,10 @@ export default function Home() {
   return (
     <main>
       <header className="site-header">
-        <a href="/" className="brand" aria-label="Outrivo home">
+        <Link href="/" className="brand" aria-label="Outrivo home">
           <span className="brand-mark">o</span>
           <span>outrivo<span className="brand-period">.</span></span>
-        </a>
+        </Link>
 
         <nav className="desktop-nav">
           <a href="#features">Features</a>
@@ -227,7 +228,7 @@ export default function Home() {
             Your next big opportunity starts with a <span>conversation.</span>
           </h2>
           <p>
-            Just tell Outrivo what you're trying to achieve. Your AI assistant
+            Just tell Outrivo what you&apos;re trying to achieve. Your AI assistant
             helps you research, discover and prepare the next step.
           </p>
           <a href="/signup" className="button button-dark">
@@ -277,13 +278,14 @@ export default function Home() {
       </section>
 
       <footer className="site-footer">
-        <a href="/" className="brand">
+        <Link href="/" className="brand">
           <span className="brand-mark">o</span>
           <span>outrivo<span className="brand-period">.</span></span>
-        </a>
+        </Link>
         <p>Intelligence for your next opportunity.</p>
         <span className="copyright">© 2026 Outrivo. All rights reserved.</span>
       </footer>
     </main>
   );
 }
+

@@ -199,6 +199,11 @@ class ChatGuardMiddleware:
             await send_json(send, 422, friendly(f"Invalid request: {problem}.", error="invalid_request"))
             return
 
+        authenticated = scope.get("state", {}).get("authenticated_user")
+        if authenticated and authenticated["id"] != user_id:
+            await send_json(send, 403, friendly("Account mismatch.", error="forbidden"))
+            return
+
         now = time.monotonic()
         retry_after = self._hit(self._ip_hits[self._client_ip(scope)], now, self.ip_limit) or self._hit(
             self._user_hits[user_id], now, self.user_limit

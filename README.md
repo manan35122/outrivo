@@ -1,5 +1,26 @@
 # Outrivo
 
+
+## Current web workspace
+
+[Open Outrivo](https://outrivo.vercel.app/). The web app uses account-backed workspaces with Argon2id passwords, expiring opaque sessions, and a same-origin Next.js API proxy. The API derives every workspace identity from an authenticated session; old unauthenticated user IDs cannot access data. Existing anonymous records are retained but are not automatically claimed by accounts.
+
+- **Overview** shows real CRM counts, draft totals, recently updated leads, and pipeline stages.
+- **Assistant / History** save conversations per account and reopen them across browsers.
+- **Leads** supports manual CRUD, stage updates, CSV import/export, and small on-demand OpenStreetMap searches in supported Pakistani cities. Public map listings are not verified; missing contact details remain missing. The public service is best-effort and may rate-limit or be unavailable. Data attribution: [OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright).
+- **Outreach** creates/edits/deletes drafts; opens an email app or copies text. You must actually send a message yourself before marking it sent. No automated transmission.
+- **Settings** edit/delete business memories, change the password, and sign out. Email verification, automated password recovery, and MFA are not configured; use a unique password and an address you control.
+- **Usage** displays actual provider/model calls and the user's own aggregate usage. A deployment owner can explicitly set `ADMIN_USER_ID` to their confirmed account ID to enable the protected aggregate `GET /admin/overview` endpoint. Never assign administrator access based on an unverified email.
+
+### Deployment (existing production)
+
+1. Apply `agent/migrations/002_workspace.sql` to the existing Neon database (test on a branch first). Fresh databases can run all of `agent/schema.sql`.
+2. Render continues to use the existing Groq/OpenRouter keys and database URL. No Clerk or new paid-provider credentials are necessary. The background fallback connectivity probe consumes a small amount of quota at most once every 24 hours per configured model; set `PROBE_FALLBACK_ON_STARTUP=0` to disable it. Deploy the backend and frontend together; earlier anonymous API clients will receive 401.
+3. Vercel project root is `web`; set server-side `AGENT_API_URL` if using a different backend (defaults to the existing Render URL; the older public variable is accepted for compatibility). Browser clients call the same-origin proxy, never Render directly.
+4. Create your account using the signup page and sign in. Legacy records are intentionally not auto-linked; arrange an owner-verified migration if needed.
+
+The historical hackathon demo dataset and direct internal graph tests below remain for reproducible local tests. Actual authenticated users search public map data and manual/imported leads, not fictional fixtures. Old unauthenticated HTTP benchmark requests are intentionally rejected by the new API.
+
 AI sales and outreach engine: finds leads, writes personalised outreach, and tracks the pipeline. Built for the **Design to Production: Agentic AI Hackathon** (Track 05, GrowthPilot).
 
 
@@ -17,7 +38,7 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 - [ ] **Verify new providers against the live APIs:** run `python -m app.selfcheck` with both keys
 - [x] **Existing deployment:** agent API on Render (free tier) with Neon Postgres; provider migration must be deployed separately
 - [x] **Historical Claude benchmark:** 10/10 own tests passed; rerun with the new models (see Benchmark)
-- [ ] Website: customer page and admin dashboard (Vercel)
+- [x] Website: customer workspace and per-account usage dashboard (Next.js)
 - [ ] Demo GIF and demo video
 
 ## What it does
