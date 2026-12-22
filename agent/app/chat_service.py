@@ -8,7 +8,7 @@ from langgraph.checkpoint.postgres import PostgresSaver
 
 from . import usage
 from .callbacks import RunCollector
-from .llm_provider import build_model
+from .llm_provider import build_model, probe_provider, provider_specs, provider_key
 from .db import get_pool
 from .graph import EMPTY_REPLY, build_graph
 from .history import text_of
@@ -54,8 +54,46 @@ def warm_up() -> None:
     try:
         get_graph()
         log.info("graph ready")
+        _probe_fallback_once()
     except Exception:
         log.exception("warm-up failed (will retry on the first request)")
+
+
+def _probe_fallback_once() -> None:
+    """Non-blocking startup check, at most once per UTC day per fallback model."""
+    import os
+    if os.getenv("PROBE_FALLBACK_ON_STARTUP", "1") != "1":
+        return
+    specs = provider_specs()
+    if len(specs) < 2:
+        return
+    provider, model = specs[1]
+    if not provider_key(provider):
+        log.warning("fallback startup probe skipped: key not configured")
+        return
+    probe_user = "system_model_probe"
+    probe_thread = f"{provider}:{model}"
+    try:
+        with get_pool().connection() as conn:
+            prior = conn.execute("""SELECT 1 FROM usage_log WHERE user_id=%s AND thread_id=%s
+                AND created_at>=now()-interval '24 hours' LIMIT 1""", (probe_user, probe_thread)).fetchone()
+            if prior:
+                return
+        try:
+            res = probe_provider(provider, model, fallback=True)
+            tokens = res.usage_metadata or {}
+            count_in, count_out = int(tokens.get("input_tokens", 0)), int(tokens.get("output_tokens", 0))
+            status = "returned"
+            log.info("fallback startup probe passed provider=%s model=%s", provider, model)
+        except Exception as exc:
+            count_in, count_out, status = 0, 0, "failed"
+            log.warning("fallback startup probe failed provider=%s model=%s error_type=%s", provider, model, type(exc).__name__)
+        usage.record_usage(probe_user, probe_thread, count_in, count_out, [
+            {"provider":provider,"model":model,"role":"startup_probe","status":status,"tokens_in":count_in,"tokens_out":count_out}
+        ])
+    except Exception:
+        log.exception("fallback startup probe could not be recorded")
+
 
 
 def _final_reply(result: dict) -> str:

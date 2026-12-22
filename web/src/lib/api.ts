@@ -1,0 +1,107 @@
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  is_admin?: boolean;
+};
+export type Lead = {
+  id: number;
+  name: string;
+  company: string | null;
+  industry: string | null;
+  city: string | null;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  source: string | null;
+  source_ref: string | null;
+  stage: string;
+  notes: string | null;
+  updated_at?: string;
+};
+export type PublicLead = Omit<Lead, "id" | "stage"> & { source_ref: string };
+export type Thread = { thread_id: string; title: string; updated_at: string };
+export type Turn = {
+  id: number;
+  message: string;
+  reply: string;
+  created_at: string;
+};
+export type Draft = {
+  id: number;
+  lead_id: number;
+  name: string;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  source: string | null;
+  channel: string;
+  subject: string | null;
+  body: string;
+  status: string;
+  sent_manually: boolean;
+  created_at: string;
+};
+export const STAGES = [
+  "new",
+  "contacted",
+  "replied",
+  "meeting",
+  "won",
+  "lost",
+] as const;
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+export async function api<T>(
+  path: string,
+  method = "GET",
+  data?: unknown,
+): Promise<T> {
+  const res = await fetch("/api/agent/" + path, {
+    method,
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", "X-Outrivo-Request": "1" },
+    ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+  });
+  const result = await res.json();
+  if (!res.ok) {
+    const detail =
+      typeof result.detail === "string"
+        ? result.detail
+        : typeof result.reply === "string"
+          ? result.reply
+          : "Check the fields and try again.";
+    if (
+      res.status === 401 &&
+      !path.startsWith("auth/") &&
+      typeof window !== "undefined"
+    )
+      window.location.assign("/login");
+    throw new ApiError(detail, res.status);
+  }
+  return result as T;
+}
+export const date = (value: string) =>
+  new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(value));
+export const display = (lead: { name: string; company?: string | null }) =>
+  lead.company || lead.name;
+export function safeUrl(url: string | null | undefined) {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return ["http:", "https:"].includes(u.protocol) ? u.href : null;
+  } catch {
+    return null;
+  }
+}

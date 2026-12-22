@@ -1,526 +1,686 @@
-
 "use client";
-
-import { useCallback, useEffect, useMemo, useState } from "react";
-
-const API_URL =
-  process.env.NEXT_PUBLIC_AGENT_API_URL || "http://localhost:8000";
-
-const STAGES = ["new", "contacted", "replied", "meeting", "won", "lost"] as const;
-type Stage = (typeof STAGES)[number];
-
-type Lead = {
-  id: number;
+import Link from "next/link";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  Workspace,
+  PageHeading,
+  Notice,
+  Loading,
+  Empty,
+  Stage,
+} from "@/components/workspace";
+import {
+  api,
+  display,
+  safeUrl,
+  STAGES,
+  type Lead,
+  type PublicLead,
+} from "@/lib/api";
+import { importRows, downloadCsv } from "@/lib/csv";
+type Form = {
   name: string;
-  company: string | null;
-  industry: string | null;
-  city: string | null;
-  email: string | null;
-  phone: string | null;
-  source: string | null;
-  stage: Stage;
-  notes: string | null;
+  company: string;
+  industry: string;
+  city: string;
+  email: string;
+  phone: string;
+  website: string;
+  notes: string;
+  stage: string;
 };
-
-const emptyForm = {
+const blank: Form = {
   name: "",
   company: "",
   industry: "",
   city: "",
   email: "",
   phone: "",
-  source: "Manual",
-  stage: "new" as Stage,
+  website: "",
   notes: "",
+  stage: "new",
 };
-
-const stageStyle: Record<Stage, string> = {
-  new: "bg-blue-50 text-blue-700",
-  contacted: "bg-violet-50 text-violet-700",
-  replied: "bg-amber-50 text-amber-700",
-  meeting: "bg-cyan-50 text-cyan-700",
-  won: "bg-emerald-50 text-emerald-700",
-  lost: "bg-rose-50 text-rose-700",
+type Options = {
+  cities: string[];
+  categories: { id: string; label: string }[];
+  attribution: string;
 };
-
-export default function LeadsPage() {
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [userId, setUserId] = useState("");
-  const [loading, setLoading] = useState(true);
+function Leads() {
+  const [leads, setLeads] = useState<Lead[] | null>(null);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
+  const [info, setInfo] = useState("");
   const [filter, setFilter] = useState("all");
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState(emptyForm);
-  const [saving, setSaving] = useState(false);
-
-  const headers = useMemo(
-    () => ({
-      "Content-Type": "application/json",
-      "X-User-ID": userId,
-    }),
-    [userId]
-  );
-
-  const loadLeads = useCallback(async () => {
-    if (!userId) return;
-
-    setLoading(true);
-    setError("");
-
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<"form" | "import" | "discover" | null>(null);
+  const [edit, setEdit] = useState<number | null>(null);
+  const [form, setForm] = useState<Form>(blank);
+  const [busy, setBusy] = useState(false);
+  const [csv, setCsv] = useState<Record<string, string>[]>([]);
+  const [options, setOptions] = useState<Options | null>(null);
+  const [city, setCity] = useState("Islamabad");
+  const [category, setCategory] = useState("dental");
+  const [results, setResults] = useState<PublicLead[] | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  async function refresh() {
     try {
-      const response = await fetch(`${API_URL}/leads`, { headers });
-      if (!response.ok) throw new Error("Could not load leads.");
-
-      const data = await response.json();
-      setLeads(data.leads ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
-    } finally {
-      setLoading(false);
+      const d = await api<{ leads: Lead[] }>("leads");
+      setLeads(d.leads);
+    } catch (e) {
+      setError((e as Error).message);
     }
-  }, [headers, userId]);
-
+  }
   useEffect(() => {
-    const storedId = localStorage.getItem("outrivo_user_id");
-
-    if (!storedId) {
-      setError("User ID not found. Please open the Assistant first.");
-      setLoading(false);
-      return;
-    }
-
-    setUserId(storedId);
+    queueMicrotask(() => {
+      refresh();
+      if (new URLSearchParams(location.search).has("discover"))
+        setMode("discover");
+      api<Options>("discovery/options")
+        .then(setOptions)
+        .catch((e) => setError(e.message));
+    });
   }, []);
-
-  useEffect(() => {
-    if (userId) loadLeads();
-  }, [userId, loadLeads]);
-
-  const filteredLeads = useMemo(() => {
-    return leads.filter((lead) => {
-      const matchesStage = filter === "all" || lead.stage === filter;
-      const query = search.toLowerCase();
-
-      const matchesSearch = [
-        lead.name,
-        lead.company,
-        lead.email,
-        lead.industry,
-        lead.city,
-      ]
-        .filter(Boolean)
-        .some((value) => value!.toLowerCase().includes(query));
-
-      return matchesStage && matchesSearch;
-    });
-  }, [leads, filter, search]);
-
-  function openAddForm() {
-    setEditingId(null);
-    setForm(emptyForm);
-    setShowForm(true);
+  const visible = useMemo(
+    () =>
+      leads?.filter(
+        (l) =>
+          (filter === "all" || l.stage === filter) &&
+          [l.name, l.company, l.industry, l.city, l.email].some((v) =>
+            (v || "").toLowerCase().includes(query.toLowerCase()),
+          ),
+      ),
+    [leads, filter, query],
+  );
+  function openForm(lead?: Lead) {
+    setError("");
+    setEdit(lead?.id ?? null);
+    setForm(
+      lead
+        ? {
+            name: lead.name,
+            company: lead.company || "",
+            industry: lead.industry || "",
+            city: lead.city || "",
+            email: lead.email || "",
+            phone: lead.phone || "",
+            website: lead.website || "",
+            notes: lead.notes || "",
+            stage: lead.stage,
+          }
+        : blank,
+    );
+    setMode("form");
   }
-
-  function openEditForm(lead: Lead) {
-    setEditingId(lead.id);
-    setForm({
-      name: lead.name ?? "",
-      company: lead.company ?? "",
-      industry: lead.industry ?? "",
-      city: lead.city ?? "",
-      email: lead.email ?? "",
-      phone: lead.phone ?? "",
-      source: lead.source ?? "",
-      stage: lead.stage,
-      notes: lead.notes ?? "",
-    });
-    setShowForm(true);
-  }
-
-  async function saveLead(e: React.FormEvent<HTMLFormElement>) {
+  async function save(e: FormEvent) {
     e.preventDefault();
-    setSaving(true);
+    setBusy(true);
     setError("");
-
     try {
-      const isEditing = editingId !== null;
-      const response = await fetch(
-        isEditing ? `${API_URL}/leads/${editingId}` : `${API_URL}/leads`,
-        {
-          method: isEditing ? "PATCH" : "POST",
-          headers,
-          body: JSON.stringify(form),
-        }
+      const data = Object.fromEntries(
+        Object.entries(form).map(([k, v]) => [k, v.trim() || null]),
       );
-
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.detail || "Could not save lead.");
-      }
-
-      setShowForm(false);
-      setForm(emptyForm);
-      setEditingId(null);
-      await loadLeads();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save lead.");
+      await api(
+        edit ? "leads/" + edit : "leads",
+        edit ? "PATCH" : "POST",
+        data,
+      );
+      setMode(null);
+      setInfo(edit ? "Lead updated." : "Lead added.");
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
-
-  async function changeStage(id: number, stage: Stage) {
+  async function stage(id: number, value: string) {
     setError("");
-
     try {
-      const response = await fetch(`${API_URL}/leads/${id}`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({ stage }),
-      });
-
-      if (!response.ok) throw new Error("Could not update lead status.");
-      await loadLeads();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed.");
+      await api("leads/" + id, "PATCH", { stage: value });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
-
-  async function deleteLead(id: number) {
-    if (!window.confirm("Are you sure you want to delete this lead?")) return;
-
+  async function remove(id: number) {
+    if (!window.confirm("Delete this lead and its associated outreach drafts?"))
+      return;
     setError("");
-
     try {
-      const response = await fetch(`${API_URL}/leads/${id}`, {
-        method: "DELETE",
-        headers,
-      });
-
-      if (!response.ok) throw new Error("Could not delete lead.");
-      await loadLeads();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Delete failed.");
+      await api("leads/" + id, "DELETE", {});
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
-
-  const counts = {
-    total: leads.length,
-    new: leads.filter((lead) => lead.stage === "new").length,
-    contacted: leads.filter((lead) => lead.stage === "contacted").length,
-    won: leads.filter((lead) => lead.stage === "won").length,
-  };
-
+  async function readFile(file?: File) {
+    setError("");
+    setCsv([]);
+    if (!file) return;
+    try {
+      if (file.size > 500000) throw new Error("CSV must be under 500 KB.");
+      setCsv(importRows(await file.text()));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function importCsv() {
+    setBusy(true);
+    setError("");
+    try {
+      const d = await api<{ inserted: number; skipped: number }>(
+        "leads/import",
+        "POST",
+        { leads: csv },
+      );
+      setInfo(
+        `Imported ${d.inserted} leads; ${d.skipped} duplicates or empty rows skipped.`,
+      );
+      setCsv([]);
+      setMode(null);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function discover(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setResults(null);
+    setSelected([]);
+    setBusy(true);
+    try {
+      const d = await api<{ leads: PublicLead[] }>(
+        "discovery?city=" +
+          encodeURIComponent(city) +
+          "&category=" +
+          encodeURIComponent(category),
+      );
+      setResults(d.leads);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function savePublic() {
+    setBusy(true);
+    setError("");
+    try {
+      const d = await api<{ leads: Lead[] }>("discovery/save", "POST", {
+        city,
+        category,
+        source_refs: selected,
+      });
+      setInfo(`${d.leads.length} listings saved or already in your pipeline.`);
+      setMode(null);
+      setSelected([]);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function exportLeads() {
+    const header = [
+      "name",
+      "company",
+      "industry",
+      "city",
+      "email",
+      "phone",
+      "website",
+      "stage",
+      "source",
+      "source_ref",
+      "notes",
+    ] as const;
+    downloadCsv("outrivo-leads.csv", [
+      [...header],
+      ...(visible || []).map((l) => header.map((k) => l[k])),
+    ]);
+  }
   return (
-    <div className="min-h-screen bg-[#f8f8fc] text-slate-800">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200 bg-white px-6 py-7 md:block">
-        <a href="/" className="text-2xl font-bold tracking-tight text-[#6756c9]">
-          outrivo<span className="text-slate-400">.</span>
-        </a>
-
-        <p className="mb-5 mt-12 text-xs font-semibold uppercase tracking-widest text-slate-400">
-          Workspace
-        </p>
-
-        <nav className="space-y-2 text-sm">
-          {[
-            ["Overview", "/dashboard"],
-            ["AI Assistant", "/assistant"],
-            ["Leads", "/leads"],
-            ["Outreach", "/outreach"],
-            ["History", "/history"],
-          ].map(([label, href]) => (
-            <a
-              key={href}
-              href={href}
-              className={`block rounded-xl px-4 py-3 ${
-                href === "/leads"
-                  ? "bg-[#f0edff] font-semibold text-[#6756c9]"
-                  : "text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
-
-        <div className="absolute bottom-7 left-6 right-6">
-          <a
-            href="/settings"
-            className="block rounded-xl px-4 py-3 text-sm text-slate-600 hover:bg-slate-50"
-          >
-            Settings
-          </a>
-        </div>
-      </aside>
-
-      <main className="px-5 py-8 md:ml-64 md:px-10">
-        <div className="mx-auto max-w-7xl">
-          <header className="mb-9 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-sm text-slate-400">Workspace / Leads</p>
-              <h1 className="mt-2 text-3xl font-bold tracking-tight">
-                Lead Management
-              </h1>
-              <p className="mt-2 text-sm text-slate-500">
-                Organize prospects and track your sales pipeline.
-              </p>
-            </div>
-
+    <>
+      <PageHeading
+        title="Leads"
+        subtitle="Discover, import and manage your prospective customers."
+        action={
+          <button className="ws-button ws-primary" onClick={() => openForm()}>
+            ＋ Add lead
+          </button>
+        }
+      />
+      <div className="ws-toolbar">
+        <button
+          className="ws-button"
+          onClick={() => {
+            setMode("discover");
+            setError("");
+          }}
+        >
+          ◎ Discover businesses
+        </button>
+        <button
+          className="ws-button"
+          onClick={() => {
+            setMode("import");
+            setError("");
+            setCsv([]);
+          }}
+        >
+          ↑ Import CSV
+        </button>
+        <button
+          className="ws-button"
+          disabled={!visible?.length}
+          onClick={exportLeads}
+        >
+          ↓ Export CSV
+        </button>
+      </div>
+      {error && <Notice error>{error}</Notice>}
+      {info && <Notice>{info}</Notice>}
+      {mode && (
+        <section className="ws-card ws-editor">
+          <div className="ws-card-heading">
+            <h2>
+              {mode === "form"
+                ? edit
+                  ? "Edit lead"
+                  : "Add a lead"
+                : mode === "import"
+                  ? "Import CSV"
+                  : "Discover public businesses"}
+            </h2>
             <button
-              onClick={openAddForm}
-              className="rounded-xl bg-[#6756c9] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#5745b7]"
+              className="ws-button ws-small"
+              onClick={() => {
+                setMode(null);
+                setError("");
+              }}
+              disabled={busy}
             >
-              + Add Lead
+              Close ×
             </button>
-          </header>
-
-          {error && (
-            <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-              {error}
-            </div>
-          )}
-
-          <section className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              { label: "Total Leads", value: counts.total },
-              { label: "New Leads", value: counts.new },
-              { label: "Contacted", value: counts.contacted },
-              { label: "Won", value: counts.won },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-              >
-                <p className="text-sm text-slate-500">{item.label}</p>
-                <p className="mt-3 text-3xl font-bold">{item.value}</p>
-              </div>
-            ))}
-          </section>
-
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex flex-col gap-4 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <h2 className="font-semibold">Your Leads</h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  {filteredLeads.length} leads displayed
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search leads..."
-                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-[#8878df]"
-                />
-
-                <select
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none"
-                >
-                  <option value="all">All statuses</option>
-                  {STAGES.map((stage) => (
-                    <option key={stage} value={stage}>
-                      {stage.charAt(0).toUpperCase() + stage.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {loading ? (
-              <div className="p-16 text-center text-sm text-slate-400">
-                Loading your leads...
-              </div>
-            ) : filteredLeads.length === 0 ? (
-              <div className="px-6 py-20 text-center">
-                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f0edff] text-2xl text-[#6756c9]">
-                  +
-                </div>
-                <h3 className="font-semibold">No leads found</h3>
-                <p className="mt-2 text-sm text-slate-400">
-                  Add your first lead to start managing your pipeline.
-                </p>
-                <button
-                  onClick={openAddForm}
-                  className="mt-5 rounded-xl bg-[#6756c9] px-5 py-2.5 text-sm font-semibold text-white"
-                >
-                  Add your first lead
-                </button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
-                    <tr>
-                      <th className="px-5 py-4">Lead</th>
-                      <th className="px-5 py-4">Company</th>
-                      <th className="px-5 py-4">Industry</th>
-                      <th className="px-5 py-4">Status</th>
-                      <th className="px-5 py-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredLeads.map((lead) => (
-                      <tr key={lead.id} className="hover:bg-slate-50/70">
-                        <td className="px-5 py-4">
-                          <p className="font-semibold">{lead.name}</p>
-                          <p className="mt-1 text-xs text-slate-400">
-                            {lead.email || lead.phone || "No contact details"}
-                          </p>
-                        </td>
-                        <td className="px-5 py-4">{lead.company || "—"}</td>
-                        <td className="px-5 py-4">{lead.industry || "—"}</td>
-                        <td className="px-5 py-4">
-                          <span
-                            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${stageStyle[lead.stage]}`}
-                          >
-                            {lead.stage}
-                          </span>
-                        </td>
-                        <td className="px-5 py-4 text-right">
-                          <div className="flex justify-end gap-2">
-                            <select
-                              value={lead.stage}
-                              onChange={(e) =>
-                                changeStage(lead.id, e.target.value as Stage)
-                              }
-                              aria-label={`Change status for ${lead.name}`}
-                              className="max-w-28 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-                            >
-                              {STAGES.map((stage) => (
-                                <option key={stage} value={stage}>
-                                  {stage}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              onClick={() => openEditForm(lead)}
-                              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs hover:bg-slate-50"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              onClick={() => deleteLead(lead.id)}
-                              className="rounded-lg border border-rose-100 px-3 py-1.5 text-xs text-rose-600 hover:bg-rose-50"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </div>
-      </main>
-
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4">
-          <form
-            onSubmit={saveLead}
-            className="my-8 w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl"
-          >
-            <div className="mb-6 flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-bold">
-                  {editingId ? "Edit Lead" : "Add New Lead"}
-                </h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  Enter the prospect's details below.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="rounded-lg px-3 py-2 text-slate-400 hover:bg-slate-100"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {(
-                [
-                  ["name", "Full name", true],
-                  ["company", "Company", false],
-                  ["email", "Email address", false],
-                  ["phone", "Phone", false],
-                  ["industry", "Industry", false],
-                  ["city", "City", false],
-                  ["source", "Lead source", false],
-                ] as const
-              ).map(([key, label, required]) => (
-                <label key={key} className="text-sm font-medium text-slate-600">
-                  {label}
-                  <input
-                    required={required}
-                    type={key === "email" ? "email" : "text"}
-                    value={form[key]}
+          </div>
+          {mode === "form" && (
+            <form className="ws-form" onSubmit={save}>
+              <div className="ws-form-grid">
+                {(
+                  [
+                    "name",
+                    "company",
+                    "industry",
+                    "city",
+                    "email",
+                    "phone",
+                    "website",
+                  ] as const
+                ).map((k) => (
+                  <label key={k}>
+                    {k[0].toUpperCase() + k.slice(1)}
+                    {k === "name" ? " *" : ""}
+                    <input
+                      required={k === "name"}
+                      type={
+                        k === "email"
+                          ? "email"
+                          : k === "website"
+                            ? "url"
+                            : "text"
+                      }
+                      value={form[k]}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, [k]: e.target.value }))
+                      }
+                    />
+                  </label>
+                ))}
+                <label>
+                  Stage
+                  <select
+                    value={form.stage}
                     onChange={(e) =>
-                      setForm({ ...form, [key]: e.target.value })
+                      setForm((f) => ({ ...f, stage: e.target.value }))
                     }
-                    className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-[#8878df]"
-                  />
+                  >
+                    {STAGES.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
                 </label>
-              ))}
-
-              <label className="text-sm font-medium text-slate-600">
-                Pipeline status
-                <select
-                  value={form.stage}
-                  onChange={(e) =>
-                    setForm({ ...form, stage: e.target.value as Stage })
-                  }
-                  className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 font-normal"
-                >
-                  {STAGES.map((stage) => (
-                    <option key={stage} value={stage}>
-                      {stage}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="text-sm font-medium text-slate-600 sm:col-span-2">
+              </div>
+              <label>
                 Notes
                 <textarea
-                  rows={3}
                   value={form.notes}
+                  rows={3}
+                  maxLength={2000}
                   onChange={(e) =>
-                    setForm({ ...form, notes: e.target.value })
+                    setForm((f) => ({ ...f, notes: e.target.value }))
                   }
-                  className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-[#8878df]"
                 />
               </label>
-            </div>
-
-            <div className="mt-7 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold"
-              >
-                Cancel
+              <button className="ws-button ws-primary" disabled={busy}>
+                {busy ? "Saving…" : "Save lead"}
               </button>
+            </form>
+          )}
+          {mode === "import" && (
+            <div className="ws-form">
+              <p>
+                Upload up to 100 contacts. Include a <b>name</b> or{" "}
+                <b>company</b> column. Other fields are optional.
+              </p>
               <button
-                type="submit"
-                disabled={saving}
-                className="rounded-xl bg-[#6756c9] px-6 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                className="ws-button"
+                onClick={() =>
+                  downloadCsv("lead-template.csv", [
+                    [
+                      "name",
+                      "company",
+                      "industry",
+                      "city",
+                      "email",
+                      "phone",
+                      "website",
+                      "notes",
+                    ],
+                  ])
+                }
               >
-                {saving ? "Saving..." : editingId ? "Save Changes" : "Add Lead"}
+                Download CSV template
               </button>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => readFile(e.target.files?.[0])}
+              />
+              {csv.length > 0 && (
+                <>
+                  <p>{csv.length} rows ready. Preview:</p>
+                  <ul className="ws-preview">
+                    {csv.slice(0, 5).map((r, i) => (
+                      <li key={i}>
+                        {r.company || r.name} · {r.city || "City not supplied"}
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    className="ws-button ws-primary"
+                    onClick={importCsv}
+                    disabled={busy}
+                  >
+                    {busy ? "Importing…" : "Import " + csv.length + " leads"}
+                  </button>
+                </>
+              )}
             </div>
-          </form>
-        </div>
+          )}
+          {mode === "discover" && (
+            <>
+              <p className="ws-muted">
+                Search a small selection of public OpenStreetMap business
+                listings in Pakistan. Contacts may be missing or outdated;
+                verify before outreach.
+              </p>
+              <form className="ws-toolbar" onSubmit={discover}>
+                <label>
+                  City
+                  <select
+                    value={city}
+                    onChange={(e) => {
+                      setCity(e.target.value);
+                      setResults(null);
+                      setSelected([]);
+                    }}
+                  >
+                    {(options?.cities || ["Islamabad"]).map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Category
+                  <select
+                    value={category}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      setResults(null);
+                      setSelected([]);
+                    }}
+                  >
+                    {(
+                      options?.categories || [
+                        { id: "dental", label: "Dental clinics" },
+                      ]
+                    ).map((c) => (
+                      <option value={c.id} key={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="ws-button ws-primary"
+                  disabled={busy || !options}
+                >
+                  {busy ? "Searching…" : "Search public listings"}
+                </button>
+              </form>
+              {results && (
+                <>
+                  {results.length ? (
+                    <>
+                      <div className="ws-discovery-results">
+                        {results.map((l) => (
+                          <label
+                            className="ws-discovery-row"
+                            key={l.source_ref}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selected.includes(l.source_ref)}
+                              onChange={(e) =>
+                                setSelected((prev) =>
+                                  e.target.checked
+                                    ? [...prev, l.source_ref]
+                                    : prev.filter((x) => x !== l.source_ref),
+                                )
+                              }
+                            />
+                            <div>
+                              <strong>{l.name}</strong>
+                              <small>
+                                {l.city} · {l.industry} ·{" "}
+                                {l.email ||
+                                  l.phone ||
+                                  "No public contact listed"}
+                              </small>
+                              <a
+                                href={l.source_ref}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="ws-link"
+                              >
+                                View map source ↗
+                              </a>
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+                      <button
+                        className="ws-button ws-primary"
+                        disabled={busy || !selected.length}
+                        onClick={savePublic}
+                      >
+                        Save {selected.length} selected
+                      </button>
+                    </>
+                  ) : (
+                    <Empty
+                      title="No public listings found"
+                      description="Try another category or add verified leads manually."
+                    />
+                  )}
+                </>
+              )}
+              <small>
+                <a
+                  className="ws-link"
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  © OpenStreetMap contributors · ODbL
+                </a>
+              </small>
+            </>
+          )}
+        </section>
       )}
-    </div>
+      <section className="ws-card">
+        <div className="ws-card-heading">
+          <h2>
+            Your pipeline{" "}
+            <span className="ws-muted">({leads?.length || 0})</span>
+          </h2>
+          <div className="ws-toolbar ws-inline">
+            <input
+              aria-label="Search leads"
+              placeholder="Search leads…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select
+              aria-label="Stage filter"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            >
+              <option value="all">All stages</option>
+              {STAGES.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {!visible ? (
+          <Loading />
+        ) : visible.length ? (
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <thead>
+                <tr>
+                  <th>Business</th>
+                  <th>Contact</th>
+                  <th>Source</th>
+                  <th>Stage</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((l) => (
+                  <tr key={l.id}>
+                    <td>
+                      <strong>{display(l)}</strong>
+                      <small>
+                        {l.industry || "—"} · {l.city || "—"}
+                      </small>
+                      {safeUrl(l.website) && (
+                        <a
+                          className="ws-link"
+                          href={safeUrl(l.website)!}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Website ↗
+                        </a>
+                      )}
+                    </td>
+                    <td>
+                      {l.email || "—"}
+                      <small>{l.phone || ""}</small>
+                    </td>
+                    <td>
+                      {safeUrl(l.source_ref) ? (
+                        <a
+                          className="ws-link"
+                          href={safeUrl(l.source_ref)!}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          OpenStreetMap ↗
+                        </a>
+                      ) : l.source === "demo" ? (
+                        "Demo / fictional"
+                      ) : (
+                        l.source || "Manual"
+                      )}
+                    </td>
+                    <td>
+                      <select
+                        aria-label={"Stage for " + l.name}
+                        value={l.stage}
+                        onChange={(e) => stage(l.id, e.target.value)}
+                      >
+                        {STAGES.map((s) => (
+                          <option key={s}>{s}</option>
+                        ))}
+                      </select>
+                      <Stage value={l.stage} />
+                    </td>
+                    <td>
+                      <div className="ws-row-actions">
+                        <button
+                          className="ws-button ws-small"
+                          onClick={() => openForm(l)}
+                        >
+                          Edit
+                        </button>
+                        <Link
+                          className="ws-button ws-small"
+                          href={"/outreach?lead=" + l.id}
+                        >
+                          Draft
+                        </Link>
+                        <button
+                          className="ws-button ws-small ws-danger"
+                          onClick={() => remove(l.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty
+            title="No matching leads"
+            description="Discover businesses, import a CSV, or add one manually."
+            action={
+              <button
+                className="ws-button ws-primary"
+                onClick={() => openForm()}
+              >
+                Add a lead
+              </button>
+            }
+          />
+        )}
+      </section>
+    </>
+  );
+}
+export default function Page() {
+  return (
+    <Workspace>
+      <Leads />
+    </Workspace>
   );
 }

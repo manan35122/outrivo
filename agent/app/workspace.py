@@ -1,0 +1,218 @@
+"""Authenticated CRM, outreach, conversation history and business settings."""
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from typing import Literal
+from psycopg.errors import UniqueViolation
+
+from .auth import user_id, current_user
+from .db import get_pool
+from . import memory, discovery, safety
+
+router = APIRouter(tags=["workspace"])
+STAGES = ("new", "contacted", "replied", "meeting", "won", "lost")
+
+
+@router.get("/dashboard")
+def dashboard(uid: str = Depends(user_id)):
+    with get_pool().connection() as conn:
+        stages = {s: 0 for s in STAGES}
+        for row in conn.execute("SELECT stage,count(*) AS n FROM leads WHERE user_id=%s GROUP BY stage",(uid,)).fetchall():
+            stages[row["stage"]] = row["n"]
+        outreach = conn.execute("SELECT count(*) FILTER (WHERE status='draft') AS drafts, count(*) FILTER (WHERE sent_manually) AS sent FROM outreach WHERE user_id=%s",(uid,)).fetchone()
+        usage = conn.execute("SELECT count(*) AS turns,coalesce(sum(tokens_in),0) AS tokens_in,coalesce(sum(tokens_out),0) AS tokens_out,coalesce(sum(cost_usd),0) AS cost FROM usage_log WHERE user_id=%s",(uid,)).fetchone()
+        recent = conn.execute("SELECT id,name,company,stage,city,updated_at,source FROM leads WHERE user_id=%s ORDER BY updated_at DESC LIMIT 5",(uid,)).fetchall()
+        models = conn.execute("""SELECT m->>'provider' AS provider,m->>'model' AS model,count(*) AS calls
+            FROM usage_log CROSS JOIN LATERAL jsonb_array_elements(model_usage) m
+            WHERE user_id=%s AND m->>'status'='returned' GROUP BY 1,2 ORDER BY 3 DESC""",(uid,)).fetchall()
+    return {"stages": stages, "total": sum(stages.values()), **outreach, "usage": usage, "recent": recent, "models": models}
+
+
+@router.get("/threads")
+def threads(uid: str = Depends(user_id)):
+    with get_pool().connection() as conn:
+        rows = conn.execute("SELECT thread_id,title,updated_at FROM workspace_threads WHERE user_id=%s ORDER BY updated_at DESC LIMIT 100",(uid,)).fetchall()
+    return {"threads": rows}
+
+
+@router.get("/threads/{thread_id}")
+def thread(thread_id: str, uid: str = Depends(user_id)):
+    with get_pool().connection() as conn:
+        row = conn.execute("SELECT thread_id,title,updated_at FROM workspace_threads WHERE user_id=%s AND thread_id=%s",(uid,thread_id)).fetchone()
+        if not row:
+            raise HTTPException(404,"Conversation not found.")
+        turns = conn.execute("SELECT id,message,reply,created_at FROM workspace_turns WHERE user_id=%s AND thread_id=%s ORDER BY id DESC LIMIT 200",(uid,thread_id)).fetchall()
+    return {"thread": row, "turns": list(reversed(turns))}
+
+
+def record_turn(uid, tid, message, reply):
+    message = safety.redact(message)[0]
+    if safety.looks_like_injection(message):
+        message = safety.REMOVED_MESSAGE
+    with get_pool().connection() as conn, conn.transaction():
+        conn.execute("""INSERT INTO workspace_threads(user_id,thread_id,title) VALUES (%s,%s,%s)
+            ON CONFLICT (user_id,thread_id) DO UPDATE SET updated_at=now()""",(uid,tid,message[:80]))
+        conn.execute("INSERT INTO workspace_turns(user_id,thread_id,message,reply) VALUES (%s,%s,%s,%s)",(uid,tid,message,safety.redact(reply)[0]))
+
+
+@router.get("/outreach")
+def outreach_list(uid: str = Depends(user_id)):
+    with get_pool().connection() as conn:
+        rows=conn.execute("""SELECT o.id,o.lead_id,o.channel,o.subject,o.body,o.status,o.sent_manually,o.created_at,o.sent_at,
+            l.name,l.company,l.email,l.phone,l.source FROM outreach o JOIN leads l ON l.id=o.lead_id AND l.user_id=o.user_id
+            WHERE o.user_id=%s ORDER BY o.created_at DESC LIMIT 200""",(uid,)).fetchall()
+    return {"outreach": rows}
+
+
+class Draft(BaseModel):
+    lead_id: int
+    channel: Literal["email","whatsapp","linkedin"] = "email"
+    subject: str = Field(default="",max_length=150)
+    body: str = Field(min_length=1,max_length=1500)
+
+
+@router.post("/outreach", status_code=201)
+def create_draft(data: Draft, uid: str=Depends(user_id)):
+    if not data.body.strip() or (data.channel=="email" and not data.subject.strip()):
+        raise HTTPException(422,"Enter a subject and message.")
+    with get_pool().connection() as conn, conn.transaction():
+        if not conn.execute("SELECT id FROM leads WHERE id=%s AND user_id=%s",(data.lead_id,uid)).fetchone():
+            raise HTTPException(404,"Lead not found.")
+        row=conn.execute("INSERT INTO outreach(user_id,lead_id,channel,subject,body) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+            (uid,data.lead_id,data.channel,data.subject.strip(),data.body.strip())).fetchone()
+    return row
+
+
+class DraftUpdate(BaseModel):
+    subject: str = Field(default="",max_length=150)
+    body: str = Field(min_length=1,max_length=1500)
+
+
+@router.patch("/outreach/{oid}")
+def update_draft(oid:int,data:DraftUpdate,uid:str=Depends(user_id)):
+    if not data.body.strip():
+        raise HTTPException(422,"Enter a message.")
+    with get_pool().connection() as conn:
+        row=conn.execute("""UPDATE outreach SET subject=%s,body=%s WHERE id=%s AND user_id=%s AND status='draft'
+            AND (channel<>'email' OR length(trim(%s))>0) RETURNING id""",
+            (data.subject.strip(),data.body.strip(),oid,uid,data.subject)).fetchone()
+    if not row: raise HTTPException(409,"Draft not editable or email subject missing.")
+    return row
+
+
+@router.delete("/outreach/{oid}")
+def delete_draft(oid:int,uid:str=Depends(user_id)):
+    with get_pool().connection() as conn:
+        row=conn.execute("DELETE FROM outreach WHERE id=%s AND user_id=%s AND status='draft' RETURNING id",(oid,uid)).fetchone()
+    if not row: raise HTTPException(404,"Draft not found.")
+    return {"ok":True}
+
+
+class SentConfirmation(BaseModel):
+    confirmed: Literal[True]
+
+
+@router.post("/outreach/{oid}/sent")
+def mark_sent(oid:int,data:SentConfirmation,uid:str=Depends(user_id)):
+    with get_pool().connection() as conn, conn.transaction():
+        row=conn.execute("""UPDATE outreach SET status='sent',sent_manually=true,sent_at=now()
+            WHERE id=%s AND user_id=%s AND status='draft' RETURNING lead_id""",(oid,uid)).fetchone()
+        if not row: raise HTTPException(404,"Draft not found.")
+        conn.execute("UPDATE leads SET stage='contacted',updated_at=now() WHERE id=%s AND user_id=%s AND stage='new'",(row["lead_id"],uid))
+    return {"ok":True,"note":"Marked sent by you; no message was transmitted by Outrivo."}
+
+
+@router.get("/memory")
+def memories(uid:str=Depends(user_id)):
+    return {"facts":memory.load_memories(uid),"allowed_keys":memory.ALLOWED_KEYS}
+
+
+class Fact(BaseModel):
+    value:str=Field(max_length=200)
+
+
+@router.put("/memory/{key}")
+def store_fact(key:str,data:Fact,uid:str=Depends(user_id)):
+    import json
+    facts=memory.parse_facts(json.dumps({key:data.value}))
+    if key not in facts: raise HTTPException(422,"Use a supported business fact without secrets or contacts.")
+    memory.save_facts(uid,facts)
+    return {"ok":True}
+
+
+@router.delete("/memory/{key}")
+def remove_fact(key:str,uid:str=Depends(user_id)):
+    with get_pool().connection() as conn:
+        conn.execute("DELETE FROM user_memories WHERE user_id=%s AND key=%s",(uid,key))
+    return {"ok":True}
+
+
+@router.get("/discovery/options")
+def options(uid:str=Depends(user_id)):
+    return {"cities":list(discovery.CITIES),"categories":[{"id":k,"label":v[0]} for k,v in discovery.CATEGORIES.items()],"attribution":discovery.ATTRIBUTION}
+
+
+@router.get("/discovery")
+def discover(city:str=Query(max_length=50),category:str=Query(max_length=50),uid:str=Depends(user_id)):
+    try: return {"leads":discovery.search_public(city,category),"attribution":discovery.ATTRIBUTION}
+    except discovery.DiscoveryError as exc: raise HTTPException(503,str(exc))
+
+
+class ImportLead(BaseModel):
+    name:str=Field(min_length=1,max_length=200)
+    company:str|None=Field(default=None,max_length=200)
+    industry:str|None=Field(default=None,max_length=120)
+    city:str|None=Field(default=None,max_length=100)
+    email:str|None=Field(default=None,max_length=320)
+    phone:str|None=Field(default=None,max_length=50)
+    website:str|None=Field(default=None,max_length=500)
+    notes:str|None=Field(default=None,max_length=2000)
+
+
+class ImportBatch(BaseModel):
+    leads:list[ImportLead]=Field(min_length=1,max_length=100)
+
+
+@router.post("/leads/import")
+def import_leads(data:ImportBatch,uid:str=Depends(user_id)):
+    inserted=0
+    skipped=0
+    with get_pool().connection() as conn,conn.transaction():
+        for lead in data.leads:
+            fields={k:(v.strip() or None) if isinstance(v,str) else v for k,v in lead.model_dump().items()}
+            if not fields["name"]:
+                skipped+=1; continue
+            row=conn.execute("""INSERT INTO leads(user_id,name,company,industry,city,email,phone,website,notes,source)
+                VALUES (%(uid)s,%(name)s,%(company)s,%(industry)s,%(city)s,%(email)s,%(phone)s,%(website)s,%(notes)s,'csv')
+                ON CONFLICT DO NOTHING RETURNING id""",{**fields,"uid":uid}).fetchone()
+            inserted+=bool(row); skipped+=not bool(row)
+    return {"inserted":inserted,"skipped":skipped}
+
+
+class SavePublic(BaseModel):
+    city:str=Field(max_length=50)
+    category:str=Field(max_length=50)
+    source_refs:list[str]=Field(min_length=1,max_length=15)
+
+
+@router.post("/discovery/save")
+def save_public(data:SavePublic,uid:str=Depends(user_id)):
+    try: leads=discovery.search_public(data.city,data.category)
+    except discovery.DiscoveryError as exc: raise HTTPException(503,str(exc))
+    selected=set(data.source_refs)
+    if not selected.issubset({lead["source_ref"] for lead in leads}):
+        raise HTTPException(422,"Refresh the public search results and select available listings.")
+    return {"leads":[discovery.save_lead(uid,lead) for lead in leads if lead["source_ref"] in selected]}
+
+@router.get("/admin/overview")
+def admin_overview(user=Depends(current_user)):
+    if not user.get("is_admin"):
+        raise HTTPException(403,"Owner access required.")
+    with get_pool().connection() as conn:
+        stats=conn.execute("""SELECT (SELECT count(*) FROM app_users) AS accounts,
+            (SELECT count(*) FROM leads WHERE user_id IN (SELECT id FROM app_users)) AS leads,
+            (SELECT count(*) FROM outreach WHERE user_id IN (SELECT id FROM app_users) AND status='draft') AS drafts,
+            (SELECT count(*) FROM usage_log WHERE user_id IN (SELECT id FROM app_users)) AS turns""").fetchone()
+        models=conn.execute("""SELECT m->>'provider' AS provider,m->>'model' AS model,count(*) AS calls
+            FROM usage_log CROSS JOIN LATERAL jsonb_array_elements(model_usage) m
+            WHERE m->>'status'='returned' AND user_id IN (SELECT id FROM app_users) GROUP BY 1,2 ORDER BY 3 DESC""").fetchall()
+    return {"stats":stats,"models":models}

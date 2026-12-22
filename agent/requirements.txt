@@ -8,3 +8,4 @@ langchain-core==1.8.4
 langchain-groq==1.2.1
 langchain-openrouter==0.3.0
 psycopg[binary,pool]==3.3.9
+argon2-cffi==25.1.0

@@ -149,6 +149,18 @@ def search_leads(query: str, limit: int = 3, *, config: RunnableConfig) -> dict:
     returns each with a personalisation note. Returns at most 5 leads."""
     user_id, _ = _context(config)
     limit = max(1, min(int(limit), MAX_SEARCH_LIMIT))
+    if user_id.startswith("acct_"):
+        from . import discovery
+        city, category = discovery.parse_query(query)
+        if not city or not category:
+            return {"count": 0, "leads": [], "hint": "Specify a city and business category. Supported cities: " + ", ".join(discovery.CITIES) + ". Categories: " + ", ".join(v[0] for v in discovery.CATEGORIES.values())}
+        try:
+            matches = discovery.search_public(city, category)[:limit]
+            saved = [discovery.save_lead(user_id, lead) for lead in matches]
+            return {"count": len(saved), "leads": saved, "source": discovery.ATTRIBUTION,
+                    "note": "Public map listings only. Verify accuracy and contact permission; missing contact fields are unknown."}
+        except discovery.DiscoveryError as exc:
+            raise ToolError(str(exc))
     matches = _match_demo_leads(query, limit)
     if not matches:
         return {
@@ -298,6 +310,8 @@ def send_outreach(outreach_ids: list[int], *, config: RunnableConfig) -> dict:
         raise ToolError("No messages selected.")
     if len(ids) > MAX_SEND_BATCH:
         raise ToolError(f"Send at most {MAX_SEND_BATCH} messages at a time.")
+    if user_id.startswith("acct_"):
+        return {"status": "manual_required", "sent": False, "message": "Outrivo never sends automatically. Review the drafts in Outreach, open your own mail/message app, and only mark sent after actually sending."}
     if SEND_MODE != "simulate":
         raise ToolError("Real sending is not configured yet.")
     payload = json.dumps(ids)

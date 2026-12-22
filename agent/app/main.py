@@ -8,13 +8,13 @@ from contextlib import asynccontextmanager
 from typing import Literal
 from fastapi import Response
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
-from . import chat_service
+from . import chat_service, auth, workspace, safety
 from .db import get_pool
 from .middleware import ChatGuardMiddleware, RequestContextMiddleware
 
@@ -37,14 +37,17 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Outrivo Agent API", lifespan=lifespan)
 
 app.add_middleware(ChatGuardMiddleware)
+app.add_middleware(auth.AuthenticationMiddleware)
 app.add_middleware(RequestContextMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["https://outrivo.vercel.app", "http://localhost:3000"],
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["X-Request-ID"],
 )
+app.include_router(auth.router)
+app.include_router(workspace.router)
 
 
 # ------------------------------------------------------------------
@@ -64,6 +67,7 @@ class LeadCreate(BaseModel):
     city: str | None = Field(default=None, max_length=120)
     email: str | None = Field(default=None, max_length=320)
     phone: str | None = Field(default=None, max_length=50)
+    website: str | None = Field(default=None, max_length=500)
     source: str | None = Field(default="manual", max_length=80)
     stage: LeadStage = "new"
     notes: str | None = Field(default=None, max_length=2000)
@@ -77,6 +81,7 @@ class LeadUpdate(BaseModel):
     email: str | None = Field(default=None, max_length=320)
     phone: str | None = Field(default=None, max_length=50)
     source: str | None = Field(default=None, max_length=80)
+    website: str | None = Field(default=None, max_length=500)
     stage: LeadStage | None = None
     notes: str | None = Field(default=None, max_length=2000)
 
@@ -85,15 +90,7 @@ class LeadUpdate(BaseModel):
 # User identification
 # ------------------------------------------------------------------
 
-def get_user_id(
-    x_user_id: str = Header(..., alias="X-User-ID"),
-) -> str:
-    if not ID_PATTERN.fullmatch(x_user_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid user ID.",
-        )
-    return x_user_id
+get_user_id = auth.user_id
 
 
 # ------------------------------------------------------------------
@@ -110,13 +107,16 @@ async def health_head():
 
 
 @app.post("/chat")
-def chat(req: ChatRequest, request: Request) -> dict:
-    return chat_service.run_chat(
-        req.user_id,
-        req.thread_id,
-        req.message,
-        request.state.request_id,
-    )
+def chat(req: ChatRequest, request: Request, uid: str = Depends(get_user_id)) -> dict:
+    if req.user_id != uid:
+        raise HTTPException(403, "Account mismatch.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", req.thread_id):
+        raise HTTPException(422, "Invalid conversation ID.")
+    message = safety.redact(req.message)[0]
+    result = chat_service.run_chat(uid, req.thread_id, message, request.state.request_id)
+    if not result.get("error"):
+        workspace.record_turn(uid, req.thread_id, message, result["reply"])
+    return result
 
 
 # ------------------------------------------------------------------
@@ -146,7 +146,7 @@ def list_leads(
 
     sql = f"""
         SELECT id, name, company, industry, city, email, phone,
-               source, stage, notes, created_at, updated_at
+               source, source_ref, website, stage, notes, created_at, updated_at
         FROM leads
         WHERE {" AND ".join(conditions)}
         ORDER BY updated_at DESC, id DESC
@@ -173,17 +173,17 @@ def create_lead(
                 """
                 INSERT INTO leads (
                     user_id, name, company, industry, city,
-                    email, phone, source, stage, notes
+                    email, phone, source, website, stage, notes
                 )
                 VALUES (
                     %(user_id)s, %(name)s, %(company)s, %(industry)s,
-                    %(city)s, %(email)s, %(phone)s, %(source)s,
+                    %(city)s, %(email)s, %(phone)s, %(source)s, %(website)s,
                     %(stage)s, %(notes)s
                 )
                 RETURNING id, name, company, industry, city, email,
-                          phone, source, stage, notes, created_at, updated_at
+                          phone, source, source_ref, website, stage, notes, created_at, updated_at
                 """,
-                {"user_id": user_id, **lead.model_dump()},
+                {**lead.model_dump(), "user_id": user_id, "source": "manual"},
             ).fetchone()
 
     except UniqueViolation:
@@ -219,7 +219,7 @@ def update_lead(
 
     allowed_fields = {
         "name", "company", "industry", "city", "email",
-        "phone", "source", "stage", "notes",
+        "phone", "website", "stage", "notes",
     }
 
     if not set(changes).issubset(allowed_fields):
@@ -233,7 +233,7 @@ def update_lead(
         SET {", ".join(assignments)}, updated_at = now()
         WHERE id = %s AND user_id = %s
         RETURNING id, name, company, industry, city, email,
-                  phone, source, stage, notes, created_at, updated_at
+                  phone, source, source_ref, website, stage, notes, created_at, updated_at
     """
 
     try:

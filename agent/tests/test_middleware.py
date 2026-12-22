@@ -173,7 +173,7 @@ def test_budget_check_failure_lets_the_request_through(client, monkeypatch):
 
 
 def test_real_app_endpoints(monkeypatch):
-    from app import chat_service
+    from app import chat_service, auth, workspace
     from app.main import app
 
     seen = {}
@@ -183,11 +183,15 @@ def test_real_app_endpoints(monkeypatch):
         return {"reply": "hello", "tool_calls": [], "tokens": {"in": 1, "out": 2}}
 
     monkeypatch.setattr(chat_service, "run_chat", fake_run_chat)
+    monkeypatch.setattr(auth, "load_session", lambda token: {"id": "u1", "email": "test@example.test", "name": "Test"} if token == "test-token" else None)
+    monkeypatch.setattr(workspace, "record_turn", lambda *args: None)
+    headers = {"Authorization": "Bearer test-token"}
     client = TestClient(app)
     health = client.get("/health")
     assert health.status_code == 200 and health.text == "ok"
 
-    chat = client.post("/chat", json=GOOD)
+    assert client.post("/chat", json=GOOD).status_code == 401
+    chat = client.post("/chat", json=GOOD, headers=headers)
     body = chat.json()
     assert chat.status_code == 200
     assert set(body) == {"reply", "tool_calls", "tokens"}
@@ -196,6 +200,6 @@ def test_real_app_endpoints(monkeypatch):
     assert seen["request_id"] == chat.headers["x-request-id"]
     assert (seen["user_id"], seen["thread_id"], seen["message"]) == ("u1", "t1", "hi")
 
-    cors = client.get("/health", headers={"Origin": "https://example.vercel.app"})
-    assert cors.headers["access-control-allow-origin"] == "*"
-    assert client.post("/chat", json={"user_id": "u1"}).status_code == 422
+    cors = client.get("/health", headers={"Origin": "https://outrivo.vercel.app"})
+    assert cors.headers["access-control-allow-origin"] == "https://outrivo.vercel.app"
+    assert client.post("/chat", json={"user_id": "u1"}, headers=headers).status_code == 422
