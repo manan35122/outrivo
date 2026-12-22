@@ -35,7 +35,7 @@ class Stub:
 def router(primary, fallback, role="main"):
     return ProviderRouter([
         Candidate("groq", "qwen/qwen3.8-27b", primary),
-        Candidate("openrouter", "openai/gpt-oss-120b:free", fallback),
+        Candidate("openrouter", "google/gemma-4-31b-it:free", fallback),
     ], role)
 
 
@@ -52,7 +52,7 @@ def test_fallback_binds_tools_and_keeps_context():
     r = router(p, f).bind_tools(ALL_TOOLS)
     result = r.invoke([HumanMessage(content="Hi")], {"configurable": {"user_id": "alice"}})
     assert p.bound[0] == f.bound[0] == ALL_TOOLS
-    assert f.bound[1]["parallel_tool_calls"] is False
+    assert "parallel_tool_calls" not in f.bound[1]  # Gemma does not advertise this parameter
     assert f.seen[0][1]["configurable"]["user_id"] == "alice"
     assert result.response_metadata["outrivo_provider"] == "openrouter"
 
@@ -159,7 +159,7 @@ def test_real_sdk_fallback_tool_round_trip(fake_api):
     groq_url, groq_requests, groq_replies = fake_api()
     router_url, router_requests, router_replies = fake_api()
     p_model = "qwen/qwen3.8-27b"
-    f_model = "openai/gpt-oss-120b:free"
+    f_model = "google/gemma-4-31b-it:free"
     primary = ChatGroq(model=p_model, api_key="test-key", base_url=groq_url,
                        reasoning_effort="none", max_retries=0, timeout=2)
     fallback = ChatOpenRouter(model=f_model, api_key="test-key", base_url=router_url,

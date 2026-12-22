@@ -66,7 +66,7 @@ def search_public(city, category):
         f'nwr{f}["name"]({box});' for f in filters
     ) + ");out tags 25;"
     request = urllib.request.Request(
-        "https://overpass.private.coffee/api/interpreter",
+        "https://ovp.dresel.systems/api-as/interpreter",
         data=urllib.parse.urlencode({"data": query}).encode(),
         headers={"User-Agent": "Outrivo/1.0 (https://outrivo.vercel.app; on-demand business directory)", "Content-Type": "application/x-www-form-urlencoded"},
     )

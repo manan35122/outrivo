@@ -7,7 +7,7 @@
 
 - **Overview** shows real CRM counts, draft totals, recently updated leads, and pipeline stages.
 - **Assistant / History** save conversations per account and reopen them across browsers.
-- **Leads** supports manual CRUD, stage updates, CSV import/export, and small on-demand OpenStreetMap searches in supported Pakistani cities. Public map listings are not verified; missing contact details remain missing. The public service is best-effort and may rate-limit or be unavailable. Data attribution: [OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright).
+- **Leads** supports manual CRUD, stage updates, CSV import/export, and small on-demand OpenStreetMap searches in supported Pakistani cities through the free dresel.systems Asia Overpass endpoint. Public map listings are not verified; missing contact details remain missing. The public service is best-effort and may rate-limit or be unavailable. Data attribution: [OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright).
 - **Outreach** creates/edits/deletes drafts; opens an email app or copies text. You must actually send a message yourself before marking it sent. No automated transmission.
 - **Settings** edit/delete business memories, change the password, and sign out. Email verification, automated password recovery, and MFA are not configured; use a unique password and an address you control.
 - **Usage** displays actual provider/model calls and the user's own aggregate usage. A deployment owner can explicitly set `ADMIN_USER_ID` to their confirmed account ID to enable the protected aggregate `GET /admin/overview` endpoint. Never assign administrator access based on an unverified email.
@@ -34,7 +34,7 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 - [x] **Tools:** 5 tools, demo lead dataset, Postgres layer
 - [x] **Middleware:** request context, validation, rate limit, budget guard, usage tracking
 - [x] **LangGraph agent:** Guard, Outreach Agent, Tool Executor, Memory Agent; short-term memory (Postgres checkpointer), long-term memory (per user), history trimming, `/chat` wired
-- [x] **Primary/fallback model routing:** Qwen 3.8 27B (Groq) and GPT-OSS 120B (OpenRouter free variant)
+- [x] **Primary/fallback model routing:** Qwen 3.8 27B (Groq) and Gemma 4 31B (OpenRouter free variant)
 - [ ] **Verify new providers against the live APIs:** run `python -m app.selfcheck` with both keys
 - [x] **Existing deployment:** agent API on Render (free tier) with Neon Postgres; provider migration must be deployed separately
 - [x] **Historical Claude benchmark:** 10/10 own tests passed; rerun with the new models (see Benchmark)
@@ -55,7 +55,7 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 
 | Role | Primary | Fallback |
 |---|---|---|
-| Outreach Agent | Groq: `qwen/qwen3.8-27b` | OpenRouter: `openai/gpt-oss-120b:free` |
+| Outreach Agent | Groq: `qwen/qwen3.8-27b` | OpenRouter: `google/gemma-4-31b-it:free` |
 | Guard classifier | Same primary, small non-thinking budget | Same fallback, larger reasoning-aware budget |
 | Memory extractor | Same primary, JSON prompt | Same fallback, larger reasoning-aware budget |
 
