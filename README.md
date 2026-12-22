@@ -34,9 +34,9 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 - [x] **Tools:** 5 tools, demo lead dataset, Postgres layer
 - [x] **Middleware:** request context, validation, rate limit, budget guard, usage tracking
 - [x] **LangGraph agent:** Guard, Outreach Agent, Tool Executor, Memory Agent; short-term memory (Postgres checkpointer), long-term memory (per user), history trimming, `/chat` wired
-- [x] **Primary/fallback model routing:** Qwen 3.8 27B (Groq) and Gemma 4 31B (OpenRouter free variant)
-- [ ] **Verify new providers against the live APIs:** run `python -m app.selfcheck` with both keys
-- [x] **Existing deployment:** agent API on Render (free tier) with Neon Postgres; provider migration must be deployed separately
+- [x] **Primary/fallback model routing:** Qwen 3.8 27B (Groq) and NVIDIA Nemotron 3 Ultra (OpenRouter free variant)
+- [x] **Production connectivity:** Qwen live chat and Nemotron independent startup probe passed; run `python -m app.selfcheck` to repeat checks locally.
+- [x] **Existing deployment:** agent API on Render (free tier) with Neon Postgres; authenticated workspace and provider configuration deployed
 - [x] **Historical Claude benchmark:** 10/10 own tests passed; rerun with the new models (see Benchmark)
 - [x] Website: customer workspace and per-account usage dashboard (Next.js)
 - [ ] Demo GIF and demo video
@@ -55,7 +55,7 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 
 | Role | Primary | Fallback |
 |---|---|---|
-| Outreach Agent | Groq: `qwen/qwen3.8-27b` | OpenRouter: `google/gemma-4-31b-it:free` |
+| Outreach Agent | Groq: `qwen/qwen3.8-27b` | OpenRouter: `nvidia/nemotron-3-ultra-550b-a55b:free` |
 | Guard classifier | Same primary, small non-thinking budget | Same fallback, larger reasoning-aware budget |
 | Memory extractor | Same primary, JSON prompt | Same fallback, larger reasoning-aware budget |
 
