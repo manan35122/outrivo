@@ -76,3 +76,49 @@ def test_agent_manual_send(clean_db):
     from app.tools import send_outreach
     result=send_outreach.invoke({"outreach_ids":[1]},config={"configurable":{"user_id":"acct_test","request_id":"test"}})
     assert result["status"]=="manual_required" and result["sent"] is False
+
+
+def test_usage_chart_and_model_privacy(clean_db, monkeypatch):
+    import json
+    from datetime import datetime, timedelta, timezone
+    from app.db import get_pool
+
+    auth.attempts.clear()
+    client = TestClient(app)
+    uid, headers, _ = register(client)
+    owner, owner_headers, _ = register(client)
+    monkeypatch.setenv("ADMIN_USER_ID", owner)
+    today = datetime.now(timezone.utc).date()
+    breakdown = json.dumps([{"provider":"private-provider","model":"private-model","status":"returned","tokens_in":20,"tokens_out":10}])
+    with get_pool().connection() as conn:
+        for account, ago, tokens_in, tokens_out in [
+            (uid, 0, 20, 10), (uid, 0, 5, 2), (uid, 2, 11, 9),
+            (uid, 29, 3, 4), (uid, 30, 50, 60), (owner, 0, 999, 888),
+        ]:
+            day = today - timedelta(days=ago)
+            conn.execute(
+                """INSERT INTO usage_log(user_id,tokens_in,tokens_out,model_usage,created_at)
+                VALUES (%s,%s,%s,%s::jsonb,%s)""",
+                (account,tokens_in,tokens_out,breakdown,datetime.combine(day,datetime.min.time(),tzinfo=timezone.utc)),
+            )
+    response = client.get("/dashboard", headers=headers)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["models"] == []
+    assert "private-model" not in response.text and "private-provider" not in response.text
+    assert payload["usage"]["turns"] == 5
+    assert payload["usage"]["tokens_in"] == 89 and payload["usage"]["tokens_out"] == 85
+    days = payload["daily_usage"]
+    assert len(days) == 30
+    assert days[0] == {"date":str(today-timedelta(days=29)), "turns":1, "tokens_in":3, "tokens_out":4}
+    assert days[-3] == {"date":str(today-timedelta(days=2)), "turns":1, "tokens_in":11, "tokens_out":9}
+    assert days[-2] == {"date":str(today-timedelta(days=1)), "turns":0, "tokens_in":0, "tokens_out":0}
+    assert days[-1] == {"date":str(today), "turns":2, "tokens_in":25, "tokens_out":12}
+    assert sum(d["tokens_in"] for d in days) == 39
+    assert client.get("/admin/overview", headers=headers).status_code == 403
+    owner_dashboard = client.get("/dashboard", headers=owner_headers).json()
+    assert owner_dashboard["models"][0]["model"] == "private-model"
+    assert owner_dashboard["daily_usage"][-1]["tokens_in"] == 999
+    overview = client.get("/admin/overview", headers=owner_headers)
+    assert overview.status_code == 200
+    assert overview.json()["models"][0]["calls"] == 6

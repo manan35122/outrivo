@@ -13,7 +13,8 @@ STAGES = ("new", "contacted", "replied", "meeting", "won", "lost")
 
 
 @router.get("/dashboard")
-def dashboard(uid: str = Depends(user_id)):
+def dashboard(user=Depends(current_user)):
+    uid = user["id"]
     with get_pool().connection() as conn:
         stages = {s: 0 for s in STAGES}
         for row in conn.execute("SELECT stage,count(*) AS n FROM leads WHERE user_id=%s GROUP BY stage",(uid,)).fetchall():
@@ -21,10 +22,32 @@ def dashboard(uid: str = Depends(user_id)):
         outreach = conn.execute("SELECT count(*) FILTER (WHERE status='draft') AS drafts, count(*) FILTER (WHERE sent_manually) AS sent FROM outreach WHERE user_id=%s",(uid,)).fetchone()
         usage = conn.execute("SELECT count(*) AS turns,coalesce(sum(tokens_in),0) AS tokens_in,coalesce(sum(tokens_out),0) AS tokens_out,coalesce(sum(cost_usd),0) AS cost FROM usage_log WHERE user_id=%s",(uid,)).fetchone()
         recent = conn.execute("SELECT id,name,company,stage,city,updated_at,source FROM leads WHERE user_id=%s ORDER BY updated_at DESC LIMIT 5",(uid,)).fetchall()
-        models = conn.execute("""SELECT m->>'provider' AS provider,m->>'model' AS model,count(*) AS calls
-            FROM usage_log CROSS JOIN LATERAL jsonb_array_elements(model_usage) m
-            WHERE user_id=%s AND m->>'status'='returned' GROUP BY 1,2 ORDER BY 3 DESC""",(uid,)).fetchall()
-    return {"stages": stages, "total": sum(stages.values()), **outreach, "usage": usage, "recent": recent, "models": models}
+        # UTC calendar buckets match the daily token limit; zero-fill unused days.
+        daily_usage = conn.execute("""
+            WITH bounds AS (SELECT (now() AT TIME ZONE 'UTC')::date AS today),
+            days AS (SELECT today - i AS day FROM bounds CROSS JOIN generate_series(0,29) AS g(i)),
+            daily AS (
+                SELECT (created_at AT TIME ZONE 'UTC')::date AS day,
+                    count(*) AS turns, sum(tokens_in) AS tokens_in, sum(tokens_out) AS tokens_out
+                FROM usage_log CROSS JOIN bounds
+                WHERE user_id=%s
+                  AND created_at >= (today - 29)::timestamp AT TIME ZONE 'UTC'
+                  AND created_at < (today + 1)::timestamp AT TIME ZONE 'UTC'
+                GROUP BY 1
+            )
+            SELECT days.day::text AS date, coalesce(daily.turns,0) AS turns,
+                coalesce(daily.tokens_in,0) AS tokens_in, coalesce(daily.tokens_out,0) AS tokens_out
+            FROM days LEFT JOIN daily USING (day) ORDER BY days.day
+        """, (uid,)).fetchall()
+        # Keep the empty legacy field for clients during a rolling deployment.
+        # Model/provider names must never leave the backend for regular accounts.
+        models = []
+        if user.get("is_admin"):
+            models = conn.execute("""SELECT m->>'provider' AS provider,m->>'model' AS model,count(*) AS calls
+                FROM usage_log CROSS JOIN LATERAL jsonb_array_elements(model_usage) m
+                WHERE user_id=%s AND m->>'status'='returned' GROUP BY 1,2 ORDER BY 3 DESC""",(uid,)).fetchall()
+    return {"stages": stages, "total": sum(stages.values()), **outreach, "usage": usage,
+            "daily_usage": daily_usage, "recent": recent, "models": models}
 
 
 @router.get("/threads")

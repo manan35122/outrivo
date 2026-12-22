@@ -18,7 +18,6 @@ type Summary = {
   stages: Record<string, number>;
   usage: { turns: number; tokens_in: number; tokens_out: number; cost: number };
   recent: Lead[];
-  models: { provider: string; model: string; calls: number }[];
 };
 function Dashboard() {
   const user = useAccount();
