@@ -58,8 +58,11 @@ CREATE TABLE IF NOT EXISTS usage_log (
     tokens_in   INTEGER NOT NULL DEFAULT 0,
     tokens_out  INTEGER NOT NULL DEFAULT 0,
     cost_usd    NUMERIC(12, 6) NOT NULL DEFAULT 0,
+    model_usage JSONB NOT NULL DEFAULT '[]'::jsonb, -- provider/model/role per attempted call
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Existing Neon deployments can safely apply this same file as a migration.
+ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS model_usage JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_usage_user_time ON usage_log (user_id, created_at);
 
 -- Risky actions waiting for the user's confirmation (two-turn gate)

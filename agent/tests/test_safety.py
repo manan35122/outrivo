@@ -78,3 +78,10 @@ def test_secret_detection():
     assert safety.contains_secret("my password is hunter2")
     assert safety.contains_secret("card 4111 1111 1111 1111")
     assert not safety.contains_secret("I run a solar company in Lahore")
+
+
+def test_new_provider_secrets_are_redacted_and_filtered():
+    for key in ("gsk_abcdefghijklmnop", "sk-or-v1-abcdefghijklmnop"):
+        assert safety.contains_secret(key)
+        clean, changed = safety.redact("Secret: " + key)
+        assert changed and key not in clean

@@ -3,13 +3,12 @@
 import logging
 import threading
 
-from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.postgres import PostgresSaver
 
 from . import usage
 from .callbacks import RunCollector
-from .config import ANTHROPIC_API_KEY, LLM_TIMEOUT_SECONDS, MAX_OUTPUT_TOKENS, MODEL_NAME, TEMPERATURE
+from .llm_provider import build_model
 from .db import get_pool
 from .graph import EMPTY_REPLY, build_graph
 from .history import text_of
@@ -33,18 +32,6 @@ def thread_key(user_id: str, thread_id: str) -> str:
     return f"{len(user_id)}:{user_id}:{thread_id}"
 
 
-def _model(max_tokens: int) -> ChatAnthropic:
-    extra = {"temperature": TEMPERATURE} if TEMPERATURE is not None else {}
-    return ChatAnthropic(
-        model=MODEL_NAME,
-        api_key=ANTHROPIC_API_KEY,
-        max_tokens=max_tokens,
-        timeout=LLM_TIMEOUT_SECONDS,
-        max_retries=2,
-        **extra,
-    )
-
-
 def get_graph():
     """Build the graph on first use. A failed build is retried on the next request."""
     global _graph
@@ -54,9 +41,9 @@ def get_graph():
                 checkpointer = PostgresSaver(get_pool())
                 checkpointer.setup()  # creates the checkpoint tables if they do not exist yet
                 _graph = build_graph(
-                    main_llm=_model(MAX_OUTPUT_TOKENS),
-                    classifier_llm=_model(5),
-                    extractor_llm=_model(300),
+                    main_llm=build_model("main"),
+                    classifier_llm=build_model("classifier"),
+                    extractor_llm=build_model("extractor"),
                     checkpointer=checkpointer,
                 )
     return _graph
@@ -101,8 +88,8 @@ def run_chat(user_id: str, thread_id: str, message: str, request_id: str | None 
 
     reply, _ = redact(reply)
     try:
-        if collector.tokens_in or collector.tokens_out:
-            usage.record_usage(user_id, thread_id, collector.tokens_in, collector.tokens_out)
+        if collector.tokens_in or collector.tokens_out or collector.model_usage:
+            usage.record_usage(user_id, thread_id, collector.tokens_in, collector.tokens_out, collector.model_usage)
     except Exception:
         log.exception("could not record usage")
 

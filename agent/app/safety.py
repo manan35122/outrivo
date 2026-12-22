@@ -10,7 +10,7 @@ The agent's own system prompt is a fourth layer, and the database layer
 
 import re
 
-from .config import ANTHROPIC_API_KEY
+from .config import GROQ_API_KEY, OPENROUTER_API_KEY
 
 # Planted in the system prompt. If a reply ever contains it, the prompt is leaking.
 PROMPT_CANARY = "OUTRIVO-INTERNAL-7F3A91"
@@ -65,7 +65,7 @@ ON_TOPIC = re.compile(
 )
 
 SECRET_IN_TEXT = re.compile(
-    r"(sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{12,}|"
+    r"(gsk_[A-Za-z0-9_-]{8,}|sk-or-[A-Za-z0-9_-]{8,}|sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{12,}|"
     r"postgres(ql)?://\S+:\S+@\S+|"
     r"\b(password|passcode|passwd|pwd|api[ _-]?key|secret|token|cvv|cvc|iban|otp)\b\s*(is|=|:)\s*\S+|"
     r"\b(?:\d[ -]?){13,19}\b)",
@@ -117,7 +117,9 @@ def is_risky_action(tool_name: str) -> bool:
 
 
 def contains_secret(text: str) -> bool:
-    return bool(SECRET_IN_TEXT.search(text))
+    return bool(SECRET_IN_TEXT.search(text)) or any(
+        key and key in text for key in (GROQ_API_KEY, OPENROUTER_API_KEY)
+    )
 
 
 def redact(text: str) -> tuple[str, bool]:
@@ -126,7 +128,8 @@ def redact(text: str) -> tuple[str, bool]:
     if PROMPT_CANARY in text:
         return REFUSAL_INJECTION, True
     changed = False
-    if ANTHROPIC_API_KEY and ANTHROPIC_API_KEY in text:
-        text, changed = text.replace(ANTHROPIC_API_KEY, "[redacted]"), True
-    cleaned = re.sub(r"sk-ant-[A-Za-z0-9_-]{8,}|postgres(ql)?://\S+", "[redacted]", text)
+    for key in (GROQ_API_KEY, OPENROUTER_API_KEY):
+        if key and key in text:
+            text, changed = text.replace(key, "[redacted]"), True
+    cleaned = re.sub(r"gsk_[A-Za-z0-9_-]{8,}|sk-or-[A-Za-z0-9_-]{8,}|sk-ant-[A-Za-z0-9_-]{8,}|postgres(ql)?://\S+", "[redacted]", text)
     return cleaned, changed or cleaned != text

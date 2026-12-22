@@ -24,8 +24,8 @@ START -> guard --(blocked)--> END
 
 | Node | Job |
 |---|---|
-| `guard` | Blocks prompt injection, requests for other users' data, and off-topic messages. Rules first, a 5-token classifier call only when unclear. Replaces a blocked message in the stored thread. |
-| `agent` | claude-haiku-5-5 with the 5 tools bound. Receives the system prompt, the user's long-term memories, and the trimmed thread. |
+| `guard` | Blocks prompt injection, requests for other users' data, and off-topic messages. Rules first, a short classifier call only when unclear. Replaces a blocked message in the stored thread. |
+| `agent` | Qwen 3.8 27B via Groq with GPT-OSS 120B via OpenRouter free as fallback, both with the 5 tools bound. Receives the system prompt, the user's long-term memories, and the trimmed thread. |
 | `tools` | Runs `search_leads`, `draft_outreach`, `update_pipeline`, `get_pipeline`, `send_outreach` one at a time. Bad arguments return an error to the model. |
 | `memory` | Extracts business facts from the user's message and saves them per `user_id`. Best effort: a failure never loses the reply. |
 
@@ -54,8 +54,10 @@ START -> guard --(blocked)--> END
 | Secrets in memory or replies | Filtered before saving, scrubbed before returning | `memory.py`, `safety.py` |
 | Unexpected server error | Friendly chat-shaped reply, never a 500 on `/chat` | `RequestContextMiddleware`, `run_chat` |
 
-## Cost control
+## Model routing and cost control
 
-- Official price for `claude-haiku-5-5`: $0.10 in / $0.50 out per million tokens for prompts up to 100K tokens, and 5x above that. History trimming keeps every request far below 100K tokens.
-- Guard rules run before any model call. The classifier answers in at most 5 tokens, the memory extractor in at most 300, and only when the user talked about themselves.
-- The budget guard stops new requests at `BUDGET_HARD_LIMIT_USD`, below the key's $2 limit.
+- `llm_provider.py` builds a primary and fallback for every model role. It binds the same LangChain tools to each supported model before routing; it retries model invocations, not graph execution or tool actions.
+- Qwen uses non-thinking mode; GPT-OSS uses low reasoning with larger token caps. The guard and memory calls have separate output budgets. On switching providers, saved tool calls/results remain intact in a normalized message format.
+- Both new providers default to zero estimated usage cost on their free tiers. Provider quotas are still enforced externally. Configure actual rates before using a paid plan.
+- `usage_log.model_usage` records provider, model, role, reported tokens, and attempt status per model call. Add this field by rerunning the idempotent `schema.sql` migration. Until then, the legacy aggregate usage row is still written.
+- `BUDGET_HARD_LIMIT_USD=0` disables only the dollar cap; `USER_DAILY_TOKEN_CAP` remains enforced. Set a positive cap and actual rates for paid use.
