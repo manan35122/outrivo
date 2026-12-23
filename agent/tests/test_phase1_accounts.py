@@ -124,8 +124,8 @@ def test_google_identity_checks_nonce_verified_and_subject(monkeypatch):
     from fastapi import HTTPException
     import pytest
 
-    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client")
-    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client\n")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", " test-secret\n")
     calls = []
     def post(url, **kwargs):
         calls.append((url, kwargs))
@@ -139,6 +139,8 @@ def test_google_identity_checks_nonce_verified_and_subject(monkeypatch):
     monkeypatch.setattr(id_token, "verify_oauth2_token", verify)
     assert accounts.google_identity(data) == ("google-stable-sub", "person@gmail.com", "Person", True)
     assert calls[0][1]["data"]["code_verifier"] == "a"*43
+    assert calls[0][1]["data"]["client_id"] == "test-client"
+    assert calls[0][1]["data"]["client_secret"] == "test-secret"
     assert calls[0][1]["data"]["redirect_uri"].endswith("/api/auth/google/callback")
     for key, bad in (("nonce", "wrong"), ("email_verified", False), ("sub", "")):
         good = claims[key]
@@ -146,3 +148,17 @@ def test_google_identity_checks_nonce_verified_and_subject(monkeypatch):
         with pytest.raises(HTTPException):
             accounts.google_identity(data)
         claims[key] = good
+
+
+def test_google_start_trims_dashboard_pasted_credentials(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "123456-test.apps.googleusercontent.com\n")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", " test-secret\n")
+    client = TestClient(app)
+    assert client.get("/auth/options").json()["google"]
+    response = client.post("/auth/google/start", json={"state": "c"*43, "challenge": "d"*43, "nonce": "b"*43})
+    assert response.status_code == 200
+    params = parse_qs(urlsplit(response.json()["url"]).query)
+    assert params["client_id"] == ["123456-test.apps.googleusercontent.com"]
+    assert "client_secret" not in params
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "  \n")
+    assert client.get("/auth/options").json()["google"] is False

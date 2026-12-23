@@ -28,8 +28,16 @@ def web_origin():
     return origin
 
 
+def google_credentials():
+    # Dashboard-pasted values can end in a newline or space. These characters
+    # are not part of an OAuth client ID or secret.
+    return (os.getenv("GOOGLE_CLIENT_ID", "").strip(),
+            os.getenv("GOOGLE_CLIENT_SECRET", "").strip())
+
+
 def google_enabled():
-    return bool(os.getenv("GOOGLE_CLIENT_ID") and os.getenv("GOOGLE_CLIENT_SECRET"))
+    client_id, client_secret = google_credentials()
+    return bool(client_id and client_secret)
 
 
 def email_enabled():
@@ -55,24 +63,26 @@ class GoogleExchange(BaseModel):
 
 @router.post("/google/start")
 def google_start(data: GoogleStart):
-    if not google_enabled():
+    client_id, client_secret = google_credentials()
+    if not client_id or not client_secret:
         raise HTTPException(503, "Google sign-in is not configured.")
     return {"url": "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
-        "client_id": os.environ["GOOGLE_CLIENT_ID"], "redirect_uri": web_origin() + "/api/auth/google/callback",
+        "client_id": client_id, "redirect_uri": web_origin() + "/api/auth/google/callback",
         "response_type": "code", "scope": "openid email profile", "state": data.state,
         "nonce": data.nonce, "code_challenge": data.challenge, "code_challenge_method": "S256", "prompt": "select_account",
     })}
 
 
 def google_identity(data: GoogleExchange):
-    if not google_enabled():
+    client_id, client_secret = google_credentials()
+    if not client_id or not client_secret:
         raise HTTPException(503, "Google sign-in is not configured.")
     try:
         from google.oauth2 import id_token
         from google.auth.transport.requests import Request as GoogleRequest
         response = httpx.post("https://oauth2.googleapis.com/token", data={
-            "code": data.code, "client_id": os.environ["GOOGLE_CLIENT_ID"],
-            "client_secret": os.environ["GOOGLE_CLIENT_SECRET"], "redirect_uri": web_origin() + "/api/auth/google/callback",
+            "code": data.code, "client_id": client_id,
+            "client_secret": client_secret, "redirect_uri": web_origin() + "/api/auth/google/callback",
             "grant_type": "authorization_code", "code_verifier": data.verifier,
         }, timeout=10)
         response.raise_for_status()
@@ -80,7 +90,7 @@ def google_identity(data: GoogleExchange):
             def __call__(self, *args, **kwargs):
                 kwargs["timeout"] = 10
                 return super().__call__(*args, **kwargs)
-        claims = id_token.verify_oauth2_token(response.json()["id_token"], BoundedGoogleRequest(), os.environ["GOOGLE_CLIENT_ID"])
+        claims = id_token.verify_oauth2_token(response.json()["id_token"], BoundedGoogleRequest(), client_id)
         if claims.get("nonce") != data.nonce or claims.get("email_verified") is not True or not claims.get("sub"):
             raise ValueError("Invalid identity claims")
         email = auth.normalize_email(claims["email"])
