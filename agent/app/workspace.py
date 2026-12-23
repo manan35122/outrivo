@@ -2,11 +2,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Literal
+from datetime import date
 from psycopg.errors import UniqueViolation
 
 from .auth import user_id, current_user
 from .db import get_pool
-from . import crm
+from . import crm, campaigns
 from . import memory, discovery, safety
 
 router = APIRouter(tags=["workspace"])
@@ -79,11 +80,16 @@ def record_turn(uid, tid, message, reply):
 
 
 @router.get("/outreach")
-def outreach_list(uid: str = Depends(user_id)):
+def outreach_list(draft_id: int | None = Query(default=None,ge=1),uid: str = Depends(user_id)):
     with get_pool().connection() as conn:
         rows=conn.execute("""SELECT o.id,o.lead_id,o.channel,o.subject,o.body,o.status,o.sent_manually,o.created_at,o.sent_at,
-            l.name,l.company,l.email,l.phone,l.source FROM outreach o JOIN leads l ON l.id=o.lead_id AND l.user_id=o.user_id
-            WHERE o.user_id=%s ORDER BY o.created_at DESC LIMIT 200""",(uid,)).fetchall()
+            l.name,l.company,l.email,l.phone,l.source,o.campaign_task_id,c.id AS campaign_id,c.name AS campaign_name,
+            CASE WHEN o.campaign_task_id IS NULL THEN true ELSE
+              t.status='pending' AND m.status='active' AND c.status='active' AND l.stage IN ('new','contacted') END AS campaign_sendable
+            FROM outreach o JOIN leads l ON l.id=o.lead_id AND l.user_id=o.user_id
+            LEFT JOIN campaign_tasks t ON t.id=o.campaign_task_id
+            LEFT JOIN campaign_members m ON m.id=t.member_id LEFT JOIN campaigns c ON c.id=m.campaign_id AND c.user_id=o.user_id
+            WHERE o.user_id=%s AND (%s::bigint IS NULL OR o.id=%s) ORDER BY o.created_at DESC LIMIT 200""",(uid,draft_id,draft_id)).fetchall()
     return {"outreach": rows}
 
 
@@ -126,7 +132,8 @@ def update_draft(oid:int,data:DraftUpdate,uid:str=Depends(user_id)):
 
 @router.delete("/outreach/{oid}")
 def delete_draft(oid:int,uid:str=Depends(user_id)):
-    with get_pool().connection() as conn:
+    with get_pool().connection() as conn,conn.transaction():
+        crm.lock_account(conn,uid)
         row=conn.execute("DELETE FROM outreach WHERE id=%s AND user_id=%s AND status='draft' RETURNING id",(oid,uid)).fetchone()
     if not row: raise HTTPException(404,"Draft not found.")
     return {"ok":True}
@@ -134,6 +141,7 @@ def delete_draft(oid:int,uid:str=Depends(user_id)):
 
 class SentConfirmation(BaseModel):
     confirmed: Literal[True]
+    today: date | None = None
 
 
 @router.post("/outreach/{oid}/sent")
@@ -141,8 +149,10 @@ def mark_sent(oid:int,data:SentConfirmation,uid:str=Depends(user_id)):
     with get_pool().connection() as conn, conn.transaction():
         crm.lock_account(conn,uid)
         row=conn.execute("""UPDATE outreach SET status='sent',sent_manually=true,sent_at=now()
-            WHERE id=%s AND user_id=%s AND status='draft' RETURNING lead_id""",(oid,uid)).fetchone()
+            WHERE id=%s AND user_id=%s AND status='draft' RETURNING lead_id,campaign_task_id""",(oid,uid)).fetchone()
         if not row: raise HTTPException(404,"Draft not found.")
+        if row["campaign_task_id"] is not None:
+            campaigns.confirm_campaign_send(conn,uid,row["campaign_task_id"],data.today)
         moved=conn.execute("UPDATE leads SET stage='contacted',updated_at=now() WHERE id=%s AND user_id=%s AND stage='new' RETURNING id",(row["lead_id"],uid)).fetchone()
         if moved: crm.activity(conn,uid,moved["id"],"stage","New → Contacted")
     return {"ok":True,"note":"Marked sent by you; no message was transmitted by Outrivo."}

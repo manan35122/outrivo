@@ -221,7 +221,7 @@ def draft_outreach(
             from . import crm
             crm.lock_account(conn,user_id)
             conn.execute(
-                "DELETE FROM outreach WHERE user_id = %s AND lead_id = %s AND channel = %s AND status = 'draft'",
+                "DELETE FROM outreach WHERE user_id = %s AND lead_id = %s AND channel = %s AND status = 'draft' AND campaign_task_id IS NULL",
                 (user_id, lead_id, channel),
             )
             row = conn.execute(

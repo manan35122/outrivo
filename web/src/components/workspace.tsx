@@ -18,8 +18,10 @@ export function useAccount() {
 }
 const nav = [
   ["/dashboard", "Overview", "▦"],
+  ["/today", "Today", "◷"],
   ["/assistant", "AI Assistant", "✦"],
   ["/leads", "Leads", "◎"],
+  ["/campaigns", "Campaigns", "▤"],
   ["/outreach", "Outreach", "↗"],
   ["/history", "History", "◷"],
   ["/admin", "Usage", "▥"],
@@ -76,13 +78,13 @@ export function Workspace({ children }: { children: ReactNode }) {
             </strong>
           </Link>
           <nav className="ws-nav" aria-label="Workspace navigation">
-            {nav.map(([href, label, icon], index) => (
+            {nav.map(([href, label, icon]) => (
               <div className="ws-nav-item" key={href}>
-                {(index === 0 || index === 5) && (
-                  <span className="ws-nav-caption">{index === 0 ? "Workspace" : "Account"}</span>
+                {(href === "/dashboard" || href === "/admin") && (
+                  <span className="ws-nav-caption">{href === "/dashboard" ? "Workspace" : "Account"}</span>
                 )}
                 <Link
-                  className={path === href ? "active" : ""}
+                  className={(path === href || path.startsWith(href + "/")) ? "active" : ""}
                   href={href}
                   aria-current={path === href ? "page" : undefined}
                 >
@@ -109,7 +111,7 @@ export function Workspace({ children }: { children: ReactNode }) {
           <header className="ws-top">
             <span>
               Workspace <span className="ws-muted">/</span>{" "}
-              {nav.find((n) => n[0] === path)?.[1] || "Outrivo"}
+              {nav.find((n) => n[0] === path || path.startsWith(n[0]+"/"))?.[1] || "Outrivo"}
             </span>
             <Link href="/assistant" className="ws-button ws-primary ws-small">
               ✦ Ask Outrivo

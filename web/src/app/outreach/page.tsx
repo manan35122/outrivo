@@ -9,12 +9,14 @@ import {
   Loading,
 } from "@/components/workspace";
 import { api, display, date, type Draft, type Lead } from "@/lib/api";
+import {todayISO} from "@/lib/campaigns";
 function Outreach() {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [filter, setFilter] = useState("all");
+  const [focused,setFocused]=useState(false);
   const [show, setShow] = useState(false);
   const [edit, setEdit] = useState<number | null>(null);
   const [lead, setLead] = useState("");
@@ -24,8 +26,10 @@ function Outreach() {
   const [busy, setBusy] = useState(false);
   async function refresh() {
     try {
+      const id = new URLSearchParams(window.location.search).get("draft");
+      setFocused(!!id);
       const [d, l] = await Promise.all([
-        api<{ outreach: Draft[] }>("outreach"),
+        api<{ outreach: Draft[] }>("outreach"+(id?"?draft_id="+encodeURIComponent(id):"")),
         api<{ leads: Lead[] }>("leads"),
       ]);
       setDrafts(d.outreach);
@@ -89,7 +93,7 @@ function Outreach() {
     )
       return;
     try {
-      await api("outreach/" + id + "/sent", "POST", { confirmed: true });
+      await api("outreach/" + id + "/sent", "POST", { confirmed: true, today: todayISO() });
       setInfo("Marked sent. No message was transmitted by Outrivo.");
       await refresh();
     } catch (e) {
@@ -123,6 +127,7 @@ function Outreach() {
         accuracy and permission before sending, then mark the draft sent
         yourself.
       </Notice>
+      {focused&&<Link className="ws-link" href="/outreach" onClick={()=>{setFocused(false);api<{outreach:Draft[]}>("outreach").then(d=>setDrafts(d.outreach)).catch(e=>setError(e.message));}}>← All outreach drafts</Link>}
       {info && <Notice>{info}</Notice>}
       {error && <Notice error>{error}</Notice>}
       {show && (
@@ -240,6 +245,7 @@ function Outreach() {
                       : "Draft"}
                   </span>
                 </div>
+                {d.campaign_id&&<Link className="ws-link" href={"/campaigns?id="+d.campaign_id}>Campaign: {d.campaign_name} ↗</Link>}
                 <h4>{d.subject || "Message"}</h4>
                 <p className="ws-draft-body">{d.body}</p>
                 <div className="ws-row-actions">
@@ -259,7 +265,7 @@ function Outreach() {
                       </button>
                       {d.channel === "email" &&
                         email &&
-                        d.source !== "demo" && (
+                        d.source !== "demo" && d.campaign_sendable !== false && (
                           <a
                             className="ws-button ws-small ws-primary"
                             href={
@@ -276,6 +282,7 @@ function Outreach() {
                         )}
                       <button
                         className="ws-button ws-small"
+                        disabled={d.campaign_sendable === false}
                         onClick={() => mark(d.id)}
                       >
                         Mark sent
@@ -289,6 +296,7 @@ function Outreach() {
                     </>
                   )}
                 </div>
+                {d.status==="draft"&&d.campaign_task_id&&d.campaign_sendable===false&&<small className="ws-muted">Campaign step is paused or closed. Resume the campaign or review the recipient before sending.</small>}
                 {d.status === "draft" && d.channel === "email" && !email && (
                   <small className="ws-muted">
                     No verified email listed. Update the lead or copy the draft.

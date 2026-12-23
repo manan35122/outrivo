@@ -15,7 +15,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
-from . import chat_service, auth, workspace, safety, accounts, crm
+from . import chat_service, auth, workspace, safety, accounts, crm, campaigns
 from .db import get_pool
 from .middleware import ChatGuardMiddleware, RequestContextMiddleware
 
@@ -51,6 +51,7 @@ app.include_router(auth.router)
 app.include_router(accounts.router)
 app.include_router(workspace.router)
 app.include_router(crm.router)
+app.include_router(campaigns.router)
 
 
 # ------------------------------------------------------------------

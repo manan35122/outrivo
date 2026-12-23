@@ -61,6 +61,7 @@ function Dashboard() {
               </div>
             ))}
           </div>
+          <section className="ws-card camp-plan-footer"><div><h2>Today’s action plan</h2><p className="ws-muted">Review due follow-ups, prioritize work with AI and track your campaign tasks.</p></div><div className="ws-row-actions"><Link className="ws-button" href="/campaigns">Campaigns</Link><Link className="ws-button ws-primary" href="/today">Open today →</Link></div></section>
           <div className="ws-two">
             <section className="ws-card">
               <div className="ws-card-heading">

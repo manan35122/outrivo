@@ -53,6 +53,10 @@ export type Draft = {
   status: string;
   sent_manually: boolean;
   created_at: string;
+  campaign_task_id?: number | null;
+  campaign_id?: number | null;
+  campaign_name?: string | null;
+  campaign_sendable?: boolean;
 };
 export const STAGES = [
   "new",

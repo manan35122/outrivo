@@ -9,7 +9,7 @@ const COOKIE = "outrivo_session";
 export const maxDuration = 60;
 
 function allowed(path: string) {
-  return /^(?:auth\/(?:login|signup|me|logout|password|options|verification\/(?:request|complete)|reset\/(?:request|complete)|onboarding)|chat|dashboard|leads(?:\/\d+(?:\/(?:notes|analyze))?|\/(?:import|bulk))?|threads(?:\/[\w-]+)?|outreach(?:\/\d+(?:\/sent)?)?|memory(?:\/[a-z_]+)?|discovery(?:\/options|\/save)?|admin\/overview)$/.test(
+  return /^(?:auth\/(?:login|signup|me|logout|password|options|verification\/(?:request|complete)|reset\/(?:request|complete)|onboarding)|chat|dashboard|leads(?:\/\d+(?:\/(?:notes|analyze))?|\/(?:import|bulk))?|threads(?:\/[\w-]+)?|outreach(?:\/\d+(?:\/sent)?)?|memory(?:\/[a-z_]+)?|discovery(?:\/options|\/save)?|admin\/overview|campaigns(?:\/\d+(?:\/enroll|\/members\/\d+)?)?|campaign-templates(?:\/\d+)?|campaign-tasks\/\d+(?:\/(?:draft|skip))?|daily-plan)$/.test(
     path,
   );
 }
