@@ -218,6 +218,8 @@ def draft_outreach(
         if not lead:
             raise ToolError("Lead not found.")
         with conn.transaction():
+            from . import crm
+            crm.lock_account(conn,user_id)
             conn.execute(
                 "DELETE FROM outreach WHERE user_id = %s AND lead_id = %s AND channel = %s AND status = 'draft'",
                 (user_id, lead_id, channel),
@@ -247,7 +249,10 @@ def update_pipeline(lead_id: int, stage: str, *, config: RunnableConfig) -> dict
     stage = (stage or "").lower().strip()
     if stage not in STAGES:
         raise ToolError(f"Stage must be one of: {', '.join(STAGES)}.")
-    with get_pool().connection() as conn:
+    from . import crm
+    with get_pool().connection() as conn, conn.transaction():
+        crm.lock_account(conn,user_id)
+        before = conn.execute("SELECT stage FROM leads WHERE id=%s AND user_id=%s FOR UPDATE",(lead_id,user_id)).fetchone()
         row = conn.execute(
             """
             UPDATE leads SET stage = %s, updated_at = now()
@@ -256,6 +261,8 @@ def update_pipeline(lead_id: int, stage: str, *, config: RunnableConfig) -> dict
             """,
             (stage, lead_id, user_id),
         ).fetchone()
+        if row and before and before["stage"] != stage:
+            crm.activity(conn,user_id,lead_id,"stage",f"{before['stage'].title()} → {stage.title()}")
     if not row:
         raise ToolError("Lead not found.")
     return row

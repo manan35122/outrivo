@@ -6,6 +6,7 @@ import re
 import threading
 from contextlib import asynccontextmanager
 from typing import Literal
+from datetime import date
 from fastapi import Response
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -14,7 +15,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
-from . import chat_service, auth, workspace, safety, accounts
+from . import chat_service, auth, workspace, safety, accounts, crm
 from .db import get_pool
 from .middleware import ChatGuardMiddleware, RequestContextMiddleware
 
@@ -49,6 +50,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(accounts.router)
 app.include_router(workspace.router)
+app.include_router(crm.router)
 
 
 # ------------------------------------------------------------------
@@ -72,6 +74,7 @@ class LeadCreate(BaseModel):
     source: str | None = Field(default="manual", max_length=80)
     stage: LeadStage = "new"
     notes: str | None = Field(default=None, max_length=2000)
+    follow_up_on: date | None = None
 
 
 class LeadUpdate(BaseModel):
@@ -85,6 +88,7 @@ class LeadUpdate(BaseModel):
     website: str | None = Field(default=None, max_length=500)
     stage: LeadStage | None = None
     notes: str | None = Field(default=None, max_length=2000)
+    follow_up_on: date | None = None
 
 
 # ------------------------------------------------------------------
@@ -129,6 +133,8 @@ def list_leads(
     user_id: str = Depends(get_user_id),
     stage: LeadStage | None = None,
     search: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=200, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ):
     conditions = ["user_id = %s"]
     params: list = [user_id]
@@ -146,18 +152,18 @@ def list_leads(
         params.extend([term] * 5)
 
     sql = f"""
-        SELECT id, name, company, industry, city, email, phone,
-               source, source_ref, website, stage, notes, created_at, updated_at
+        SELECT {crm.LEAD_FIELDS}
         FROM leads
         WHERE {" AND ".join(conditions)}
         ORDER BY updated_at DESC, id DESC
-        LIMIT 200
+        LIMIT %s OFFSET %s
     """
 
     with get_pool().connection() as conn:
-        rows = conn.execute(sql, params).fetchall()
-
-    return {"total": len(rows), "leads": rows}
+        rows = conn.execute(sql, [*params,limit,offset]).fetchall()
+        total = conn.execute(f"SELECT count(*) AS n FROM leads WHERE {' AND '.join(conditions)}", params).fetchone()["n"]
+        profile = crm.load_profile(conn,user_id)
+    return {"total": total, "leads": [crm.present(row,profile) for row in rows]}
 
 
 @app.post("/leads", status_code=201)
@@ -169,22 +175,26 @@ def create_lead(
         raise HTTPException(status_code=422, detail="Lead name cannot be empty.")
 
     try:
-        with get_pool().connection() as conn:
+        with get_pool().connection() as conn, conn.transaction():
+            crm.lock_account(conn,user_id)
+            fields = {k:(v.strip() or None) if isinstance(v,str) else v for k,v in lead.model_dump().items()}
+            if crm.find_duplicate(conn,user_id,fields):
+                raise HTTPException(409,"A matching lead already exists (email or business and city).")
             row = conn.execute(
                 """
                 INSERT INTO leads (
                     user_id, name, company, industry, city,
-                    email, phone, source, website, stage, notes
+                    email, phone, source, website, stage, notes, follow_up_on
                 )
                 VALUES (
                     %(user_id)s, %(name)s, %(company)s, %(industry)s,
                     %(city)s, %(email)s, %(phone)s, %(source)s, %(website)s,
-                    %(stage)s, %(notes)s
+                    %(stage)s, %(notes)s, %(follow_up_on)s
                 )
                 RETURNING id, name, company, industry, city, email,
-                          phone, source, source_ref, website, stage, notes, created_at, updated_at
+                          phone, source, source_ref, website, stage, notes, created_at, updated_at, follow_up_on
                 """,
-                {**lead.model_dump(), "user_id": user_id, "source": "manual"},
+                {**fields, "user_id": user_id, "source": "manual"},
             ).fetchone()
 
     except UniqueViolation:
@@ -218,9 +228,12 @@ def update_lead(
             detail="Lead name cannot be empty.",
         )
 
+    if "stage" in changes and changes["stage"] is None:
+        raise HTTPException(422,"Choose a valid stage.")
+    changes = {k:(v.strip() or None) if isinstance(v,str) else v for k,v in changes.items()}
     allowed_fields = {
         "name", "company", "industry", "city", "email",
-        "phone", "website", "stage", "notes",
+        "phone", "website", "stage", "notes", "follow_up_on",
     }
 
     if not set(changes).issubset(allowed_fields):
@@ -234,15 +247,21 @@ def update_lead(
         SET {", ".join(assignments)}, updated_at = now()
         WHERE id = %s AND user_id = %s
         RETURNING id, name, company, industry, city, email,
-                  phone, source, source_ref, website, stage, notes, created_at, updated_at
+                  phone, source, source_ref, website, stage, notes, created_at, updated_at, follow_up_on
     """
 
     try:
-        with get_pool().connection() as conn:
+        with get_pool().connection() as conn, conn.transaction():
+            crm.lock_account(conn,user_id)
+            before = crm.owned(conn,user_id,lead_id,True)
+            if any(k in changes and changes[k] != before[k] for k in ("email","name","company","city")):
+                if crm.find_duplicate(conn,user_id,{**before,**changes},lead_id):
+                    raise HTTPException(409,"A matching lead already exists (email or business and city).")
             row = conn.execute(
                 sql,
                 [*values, lead_id, user_id],
             ).fetchone()
+            crm.track_changes(conn,user_id,before,row)
     except UniqueViolation:
         raise HTTPException(
             status_code=409,
@@ -260,7 +279,8 @@ def delete_lead(
     lead_id: int,
     user_id: str = Depends(get_user_id),
 ):
-    with get_pool().connection() as conn:
+    with get_pool().connection() as conn, conn.transaction():
+        crm.lock_account(conn,user_id)
         row = conn.execute(
             """
             DELETE FROM leads

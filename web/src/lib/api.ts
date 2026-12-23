@@ -22,6 +22,14 @@ export type Lead = {
   stage: string;
   notes: string | null;
   updated_at?: string;
+  created_at?: string;
+  follow_up_on?: string | null;
+  fit_score?: number | null;
+  score_kind?: "ai" | "rules";
+  score_reasons?: string[];
+  analyzed_at?: string | null;
+  research?: {summary: string; reasons: string[]; next_step: string} | null;
+  analysis_stale?: boolean;
 };
 export type PublicLead = Omit<Lead, "id" | "stage"> & { source_ref: string };
 export type Thread = { thread_id: string; title: string; updated_at: string };

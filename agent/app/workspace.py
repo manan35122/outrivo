@@ -6,6 +6,7 @@ from psycopg.errors import UniqueViolation
 
 from .auth import user_id, current_user
 from .db import get_pool
+from . import crm
 from . import memory, discovery, safety
 
 router = APIRouter(tags=["workspace"])
@@ -98,6 +99,7 @@ def create_draft(data: Draft, uid: str=Depends(user_id)):
     if not data.body.strip() or (data.channel=="email" and not data.subject.strip()):
         raise HTTPException(422,"Enter a subject and message.")
     with get_pool().connection() as conn, conn.transaction():
+        crm.lock_account(conn,uid)
         if not conn.execute("SELECT id FROM leads WHERE id=%s AND user_id=%s",(data.lead_id,uid)).fetchone():
             raise HTTPException(404,"Lead not found.")
         row=conn.execute("INSERT INTO outreach(user_id,lead_id,channel,subject,body) VALUES (%s,%s,%s,%s,%s) RETURNING id",
@@ -137,10 +139,12 @@ class SentConfirmation(BaseModel):
 @router.post("/outreach/{oid}/sent")
 def mark_sent(oid:int,data:SentConfirmation,uid:str=Depends(user_id)):
     with get_pool().connection() as conn, conn.transaction():
+        crm.lock_account(conn,uid)
         row=conn.execute("""UPDATE outreach SET status='sent',sent_manually=true,sent_at=now()
             WHERE id=%s AND user_id=%s AND status='draft' RETURNING lead_id""",(oid,uid)).fetchone()
         if not row: raise HTTPException(404,"Draft not found.")
-        conn.execute("UPDATE leads SET stage='contacted',updated_at=now() WHERE id=%s AND user_id=%s AND stage='new'",(row["lead_id"],uid))
+        moved=conn.execute("UPDATE leads SET stage='contacted',updated_at=now() WHERE id=%s AND user_id=%s AND stage='new' RETURNING id",(row["lead_id"],uid)).fetchone()
+        if moved: crm.activity(conn,uid,moved["id"],"stage","New → Contacted")
     return {"ok":True,"note":"Marked sent by you; no message was transmitted by Outrivo."}
 
 
@@ -200,9 +204,10 @@ def import_leads(data:ImportBatch,uid:str=Depends(user_id)):
     inserted=0
     skipped=0
     with get_pool().connection() as conn,conn.transaction():
+        crm.lock_account(conn,uid)
         for lead in data.leads:
             fields={k:(v.strip() or None) if isinstance(v,str) else v for k,v in lead.model_dump().items()}
-            if not fields["name"]:
+            if not fields["name"] or crm.find_duplicate(conn,uid,fields):
                 skipped+=1; continue
             row=conn.execute("""INSERT INTO leads(user_id,name,company,industry,city,email,phone,website,notes,source)
                 VALUES (%(uid)s,%(name)s,%(company)s,%(industry)s,%(city)s,%(email)s,%(phone)s,%(website)s,%(notes)s,'csv')

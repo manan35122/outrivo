@@ -7,7 +7,6 @@ import {
   Notice,
   Loading,
   Empty,
-  Stage,
 } from "@/components/workspace";
 import {
   api,
@@ -17,6 +16,7 @@ import {
   type Lead,
   type PublicLead,
 } from "@/lib/api";
+import { Pipeline, Fit, FollowUp, localToday } from "@/components/crm";
 import { importRows, downloadCsv } from "@/lib/csv";
 type Form = {
   name: string;
@@ -28,6 +28,7 @@ type Form = {
   website: string;
   notes: string;
   stage: string;
+  follow_up_on: string;
 };
 const blank: Form = {
   name: "",
@@ -39,6 +40,7 @@ const blank: Form = {
   website: "",
   notes: "",
   stage: "new",
+  follow_up_on: "",
 };
 type Options = {
   cities: string[];
@@ -47,6 +49,17 @@ type Options = {
 };
 function Leads() {
   const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [total,setTotal] = useState(0);
+  const [view,setView] = useState<"pipeline"|"table">("pipeline");
+  const [industry,setIndustry] = useState("");
+  const [locationFilter,setLocationFilter] = useState("");
+  const [source,setSource] = useState("");
+  const [minScore,setMinScore] = useState("");
+  const [due,setDue] = useState("");
+  const [selection,setSelection] = useState<number[]>([]);
+  const [bulkStage,setBulkStage] = useState("contacted");
+  const [bulkDate,setBulkDate] = useState("");
+  const [changing,setChanging] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [filter, setFilter] = useState("all");
@@ -63,8 +76,18 @@ function Leads() {
   const [selected, setSelected] = useState<string[]>([]);
   async function refresh() {
     try {
-      const d = await api<{ leads: Lead[] }>("leads");
-      setLeads(d.leads);
+      const first = await api<{ leads: Lead[];total:number }>("leads");
+      let rows = first.leads;
+      // Load the current account in bounded pages to support global filtering and export.
+      while (rows.length < first.total && rows.length < 2000) {
+        const next = await api<{leads:Lead[];total:number}>("leads?offset="+rows.length);
+        if (!next.leads.length) break;
+        rows=rows.concat(next.leads);
+      }
+      rows=Array.from(new Map(rows.map(l=>[l.id,l])).values());
+      setLeads(rows);
+      setTotal(first.total);
+      setSelection(old=>old.filter(id=>rows.some(l=>l.id===id)));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -84,11 +107,17 @@ function Leads() {
       leads?.filter(
         (l) =>
           (filter === "all" || l.stage === filter) &&
+          (!industry || l.industry === industry) &&
+          (!locationFilter || l.city === locationFilter) &&
+          (!source || (l.source||"manual") === source) &&
+          (!minScore || (l.fit_score != null && l.fit_score >= Number(minScore))) &&
+          (!due || (due==="none" ? !l.follow_up_on : l.stage!=="won" && l.stage!=="lost" && !!l.follow_up_on &&
+          (due==="overdue" ? l.follow_up_on < localToday() : due==="today" ? l.follow_up_on === localToday() : l.follow_up_on > localToday()))) &&
           [l.name, l.company, l.industry, l.city, l.email].some((v) =>
             (v || "").toLowerCase().includes(query.toLowerCase()),
           ),
       ),
-    [leads, filter, query],
+    [leads, filter, query, industry, locationFilter, source, minScore, due],
   );
   function openForm(lead?: Lead) {
     setError("");
@@ -105,6 +134,7 @@ function Leads() {
             website: lead.website || "",
             notes: lead.notes || "",
             stage: lead.stage,
+            follow_up_on: lead.follow_up_on || "",
           }
         : blank,
     );
@@ -133,13 +163,15 @@ function Leads() {
     }
   }
   async function stage(id: number, value: string) {
+    if(changing) return;
+    setChanging(true);
     setError("");
     try {
       await api("leads/" + id, "PATCH", { stage: value });
       await refresh();
     } catch (e) {
       setError((e as Error).message);
-    }
+    } finally {setChanging(false);}
   }
   async function remove(id: number) {
     if (!window.confirm("Delete this lead and its associated outreach drafts?"))
@@ -223,6 +255,18 @@ function Leads() {
       setBusy(false);
     }
   }
+  const toggle = (id:number) => setSelection(old=>old.includes(id)?old.filter(x=>x!==id):old.length<100?[...old,id]:old);
+  async function bulk(action:"stage"|"follow_up"|"draft") {
+    if(!selection.length||changing)return;
+    setChanging(true);setError("");setInfo("");
+    try {
+      const d = await api<{affected:number;skipped:number}>("leads/bulk","POST",{
+        ids:selection,action,...(action==="stage"?{stage:bulkStage}:action==="follow_up"?{follow_up_on:bulkDate||null}:{})
+      });
+      setInfo(action==="draft"?`Created ${d.affected} editable email drafts; ${d.skipped} existing drafts kept. Open Outreach to review.`:`Updated ${d.affected} leads; ${d.skipped} unchanged.`);
+      setSelection([]);await refresh();
+    }catch(e){setError((e as Error).message);}finally{setChanging(false);}
+  }
   function exportLeads() {
     const header = [
       "name",
@@ -236,10 +280,13 @@ function Leads() {
       "source",
       "source_ref",
       "notes",
+      "follow_up_on",
+      "fit_score",
+      "score_kind",
     ] as const;
     downloadCsv("outrivo-leads.csv", [
       [...header],
-      ...(visible || []).map((l) => header.map((k) => l[k])),
+      ...(selection.length?(leads||[]).filter(l=>selection.includes(l.id)):(visible||[])).map((l) => header.map((k) => l[k] == null ? "" : String(l[k]))),
     ]);
   }
   return (
@@ -275,10 +322,10 @@ function Leads() {
         </button>
         <button
           className="ws-button"
-          disabled={!visible?.length}
+          disabled={!visible?.length && !selection.length}
           onClick={exportLeads}
         >
-          ↓ Export CSV
+          ↓ Export {selection.length ? "selected" : "filtered"}
         </button>
       </div>
       {error && <Notice error>{error}</Notice>}
@@ -352,6 +399,7 @@ function Leads() {
                     ))}
                   </select>
                 </label>
+                <label>Follow-up date<input type="date" value={form.follow_up_on} onChange={e=>setForm(f=>({...f,follow_up_on:e.target.value}))}/></label>
               </div>
               <label>
                 Notes
@@ -542,136 +590,45 @@ function Leads() {
           )}
         </section>
       )}
-      <section className="ws-card">
-        <div className="ws-card-heading">
-          <h2>
-            Your pipeline{" "}
-            <span className="ws-muted">({leads?.length || 0})</span>
-          </h2>
-          <div className="ws-toolbar ws-inline">
-            <input
-              aria-label="Search leads"
-              placeholder="Search leads…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <select
-              aria-label="Stage filter"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            >
-              <option value="all">All stages</option>
-              {STAGES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
+      <section className="ws-card crm-workspace">
+        <div className="crm-head">
+          <div><h2>Sales pipeline</h2><p className="ws-muted">{visible?.length ?? 0} matching · {total} total leads</p></div>
+          <div className="crm-switch" aria-label="Lead view">
+            <button aria-pressed={view==="pipeline"} onClick={()=>setView("pipeline")}>▥ Board</button>
+            <button aria-pressed={view==="table"} onClick={()=>setView("table")}>☰ Table</button>
           </div>
         </div>
-        {!visible ? (
-          <Loading />
-        ) : visible.length ? (
-          <div className="ws-table-wrap">
-            <table className="ws-table">
-              <thead>
-                <tr>
-                  <th>Business</th>
-                  <th>Contact</th>
-                  <th>Source</th>
-                  <th>Stage</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((l) => (
-                  <tr key={l.id}>
-                    <td>
-                      <strong>{display(l)}</strong>
-                      <small>
-                        {l.industry || "—"} · {l.city || "—"}
-                      </small>
-                      {safeUrl(l.website) && (
-                        <a
-                          className="ws-link"
-                          href={safeUrl(l.website)!}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Website ↗
-                        </a>
-                      )}
-                    </td>
-                    <td>
-                      {l.email || "—"}
-                      <small>{l.phone || ""}</small>
-                    </td>
-                    <td>
-                      {safeUrl(l.source_ref) ? (
-                        <a
-                          className="ws-link"
-                          href={safeUrl(l.source_ref)!}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          OpenStreetMap ↗
-                        </a>
-                      ) : l.source === "demo" ? (
-                        "Demo / fictional"
-                      ) : (
-                        l.source || "Manual"
-                      )}
-                    </td>
-                    <td>
-                      <select
-                        aria-label={"Stage for " + l.name}
-                        value={l.stage}
-                        onChange={(e) => stage(l.id, e.target.value)}
-                      >
-                        {STAGES.map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </select>
-                      <Stage value={l.stage} />
-                    </td>
-                    <td>
-                      <div className="ws-row-actions">
-                        <button
-                          className="ws-button ws-small"
-                          onClick={() => openForm(l)}
-                        >
-                          Edit
-                        </button>
-                        <Link
-                          className="ws-button ws-small"
-                          href={"/outreach?lead=" + l.id}
-                        >
-                          Draft
-                        </Link>
-                        <button
-                          className="ws-button ws-small ws-danger"
-                          onClick={() => remove(l.id)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty
-            title="No matching leads"
-            description="Discover businesses, import a CSV, or add one manually."
-            action={
-              <button
-                className="ws-button ws-primary"
-                onClick={() => openForm()}
-              >
-                Add a lead
-              </button>
-            }
-          />
+        <div className="crm-filters">
+          <input aria-label="Search leads" placeholder="Search leads…" value={query} onChange={e=>setQuery(e.target.value)}/>
+          <select aria-label="Stage" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All stages</option>{STAGES.map(s=><option key={s}>{s}</option>)}</select>
+          {([["Industry",industry,setIndustry,"industry"],["Location",locationFilter,setLocationFilter,"city"],["Source",source,setSource,"source"]] as const).map(([label,value,set,key])=><select key={key} aria-label={label} value={value} onChange={e=>set(e.target.value)}><option value="">All {label.toLowerCase()}s</option>{[...new Set((leads||[]).map(l=>l[key]||(key==="source"?"manual":"")).filter(Boolean))].sort().map(v=><option key={v} value={v!}>{v}</option>)}</select>)}
+          <select aria-label="Minimum fit score" value={minScore} onChange={e=>setMinScore(e.target.value)}><option value="">Any fit score</option><option value="40">40+ fit</option><option value="60">60+ fit</option><option value="80">80+ fit</option></select>
+          <select aria-label="Follow-up filter" value={due} onChange={e=>setDue(e.target.value)}><option value="">Any follow-up</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="upcoming">Upcoming</option><option value="none">Not scheduled</option></select>
+          <button className="ws-button ws-small" onClick={()=>{setQuery("");setFilter("all");setIndustry("");setLocationFilter("");setSource("");setMinScore("");setDue("");}}>Reset</button>
+        </div>
+        {leads && total>leads.length && <p className="ws-muted">Showing the first {leads.length} of {total} leads; filters and exports apply to loaded leads.</p>}
+        <div className="crm-selection">
+          <label><input type="checkbox" checked={!!visible?.length && visible.every(l=>selection.includes(l.id))} onChange={e=>setSelection(e.target.checked?(visible||[]).slice(0,100).map(l=>l.id):[])}/> Select up to 100</label>
+          {selection.length>0 && <><strong>{selection.length} selected</strong><button className="ws-button ws-small" onClick={()=>setSelection([])}>Clear</button></>}
+        </div>
+        {selection.length>0 && <div className="crm-bulk">
+          <div><select aria-label="Bulk stage" value={bulkStage} onChange={e=>setBulkStage(e.target.value)}>{STAGES.map(s=><option key={s}>{s}</option>)}</select><button disabled={changing} className="ws-button ws-small" onClick={()=>bulk("stage")}>Move selected</button></div>
+          <div><input type="date" aria-label="Bulk follow-up date" value={bulkDate} onChange={e=>setBulkDate(e.target.value)}/><button disabled={changing} className="ws-button ws-small" onClick={()=>bulk("follow_up")}>{bulkDate?"Schedule":"Clear dates"}</button></div>
+          <button disabled={changing} className="ws-button ws-primary ws-small" onClick={()=>bulk("draft")}>Create email drafts</button>
+          <button className="ws-button ws-small" onClick={exportLeads}>Export selected</button>
+        </div>}
+        {!visible ? <Loading/> : !visible.length ? <Empty title="No matching leads" description="Change the filters or discover and add businesses." action={<button className="ws-button ws-primary" onClick={()=>openForm()}>Add a lead</button>}/> : view==="pipeline"? <Pipeline leads={visible} selected={selection} toggle={toggle} move={stage} disabled={changing}/>:(
+          <div className="ws-table-wrap"><table className="ws-table crm-table">
+            <thead><tr><th aria-label="Select lead"/><th>Business</th><th>Fit</th><th>Contact</th><th>Stage</th><th>Follow-up</th><th>Source</th><th>Actions</th></tr></thead>
+            <tbody>{visible.map(l=><tr key={l.id}>
+              <td><input type="checkbox" aria-label={"Select "+display(l)} checked={selection.includes(l.id)} onChange={()=>toggle(l.id)}/></td>
+              <td><Link className="crm-lead-link" href={"/leads/"+l.id}>{display(l)}</Link><small>{l.industry||"—"} · {l.city||"—"}</small></td>
+              <td><Fit lead={l}/></td><td>{l.email||"—"}<small>{l.phone||""}</small></td>
+              <td><select disabled={changing} aria-label={"Stage for "+l.name} value={l.stage} onChange={e=>stage(l.id,e.target.value)}>{STAGES.map(s=><option key={s}>{s}</option>)}</select></td>
+              <td><FollowUp lead={l}/></td>
+              <td>{safeUrl(l.source_ref)?<a className="ws-link" href={safeUrl(l.source_ref)!} target="_blank" rel="noreferrer">Map ↗</a>:l.source==="demo"?"Demo / fictional":l.source||"Manual"}</td>
+              <td><div className="ws-row-actions"><button className="ws-button ws-small" onClick={()=>openForm(l)}>Edit</button><Link className="ws-button ws-small" href={"/outreach?lead="+l.id}>Draft</Link><button className="ws-button ws-small ws-danger" onClick={()=>remove(l.id)}>Delete</button></div></td>
+            </tr>)}</tbody></table></div>
         )}
       </section>
     </>

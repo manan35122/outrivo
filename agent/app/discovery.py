@@ -117,7 +117,12 @@ def parse_query(query):
 
 def save_lead(user_id, lead):
     """Idempotent source/email deduplication; retain existing CRM notes/stage."""
-    with get_pool().connection() as conn:
+    from . import crm
+    with get_pool().connection() as conn, conn.transaction():
+        crm.lock_account(conn,user_id)
+        existing = crm.find_duplicate(conn,user_id,lead)
+        if existing:
+            return {k:existing[k] for k in ("id","name","company","industry","city","email","phone","source","source_ref","website","stage","notes")}
         row = conn.execute(
             """INSERT INTO leads (user_id,name,company,industry,city,email,phone,source,source_ref,website,notes)
             VALUES (%(user_id)s,%(name)s,%(company)s,%(industry)s,%(city)s,%(email)s,%(phone)s,%(source)s,%(source_ref)s,%(website)s,%(notes)s)
