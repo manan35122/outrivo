@@ -11,7 +11,7 @@ from threading import BoundedSemaphore, Lock
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
@@ -97,12 +97,19 @@ def new_session(conn, user):
     return {"token": token, "expires_in": SESSION_SECONDS, "user": public_user(user)}
 
 
+USER_FIELDS = "id,email,name,email_verified_at,google_sub,onboarding_completed_at,password_hash"
+
 def public_user(row):
-    return {**{key: row[key] for key in ("id", "email", "name")}, "is_admin": bool(os.getenv("ADMIN_USER_ID")) and row["id"] == os.getenv("ADMIN_USER_ID")}
+    return {**{key: row[key] for key in ("id", "email", "name")},
+            "is_admin": bool(os.getenv("ADMIN_USER_ID")) and row["id"] == os.getenv("ADMIN_USER_ID"),
+            "email_verified": bool(row.get("email_verified_at")),
+            "google_linked": bool(row.get("google_sub")),
+            "has_password": bool(row.get("password_hash")),
+            "onboarding_complete": bool(row.get("onboarding_completed_at"))}
 
 
 @router.post("/signup", status_code=201)
-def signup(data: SignUp, request: Request):
+def signup(data: SignUp, request: Request, background: BackgroundTasks):
     email = normalize_email(data.email)
     limit_attempt(request, email)
     name = data.name.strip()
@@ -112,10 +119,15 @@ def signup(data: SignUp, request: Request):
     try:
         with get_pool().connection() as conn, conn.transaction():
             user = conn.execute(
-                "INSERT INTO app_users (id, email, name, password_hash) VALUES (%s,%s,%s,%s) RETURNING id,email,name",
+                f"INSERT INTO app_users (id, email, name, password_hash) VALUES (%s,%s,%s,%s) RETURNING {USER_FIELDS}",
                 ("acct_" + secrets.token_hex(16), email, name, hashed),
             ).fetchone()
-            return new_session(conn, user)
+            result = new_session(conn, user)
+        # Transactional email is optional and cannot prevent account creation.
+        from . import accounts
+        if accounts.email_enabled():
+            background.add_task(accounts.send_verification_after_signup, user["id"], user["email"])
+        return result
     except UniqueViolation:
         raise HTTPException(409, "An account already exists. Sign in instead.")
 
@@ -125,7 +137,7 @@ def login(data: Credentials, request: Request):
     email = normalize_email(data.email)
     limit_attempt(request, email)
     with get_pool().connection() as conn:
-        user = conn.execute("SELECT id,email,name,password_hash FROM app_users WHERE email=%s", (email,)).fetchone()
+        user = conn.execute(f"SELECT {USER_FIELDS} FROM app_users WHERE email=%s", (email,)).fetchone()
     if not verify_password(user["password_hash"] if user else None, data.password):
         raise HTTPException(401, "Incorrect email or password.")
     with get_pool().connection() as conn, conn.transaction():
@@ -137,7 +149,7 @@ def load_session(token):
         return None
     with get_pool().connection() as conn:
         return conn.execute(
-            """SELECT u.id,u.email,u.name FROM app_sessions s JOIN app_users u ON u.id=s.user_id
+            """SELECT u.id,u.email,u.name,u.email_verified_at,u.google_sub,u.onboarding_completed_at,u.password_hash FROM app_sessions s JOIN app_users u ON u.id=s.user_id
             WHERE s.token_hash=%s AND s.expires_at>now()""", (digest(token),)
         ).fetchone()
 
@@ -176,6 +188,7 @@ def change_password(data: PasswordChange, request: Request, user=Depends(current
     hashed = password_hash(data.new_password)
     with get_pool().connection() as conn, conn.transaction():
         conn.execute("UPDATE app_users SET password_hash=%s WHERE id=%s", (hashed, user["id"]))
+        conn.execute("DELETE FROM auth_action_tokens WHERE user_id=%s AND purpose='reset'", (user["id"],))
         conn.execute("DELETE FROM app_sessions WHERE user_id=%s AND token_hash<>%s",
                      (user["id"], digest(request.state.session_token)))
     return {"ok": True}
@@ -183,7 +196,7 @@ def change_password(data: PasswordChange, request: Request, user=Depends(current
 
 class AuthenticationMiddleware:
     """Authenticate before chat's rate/budget guard; never trust caller-provided IDs."""
-    PUBLIC = {"/health", "/auth/login", "/auth/signup"}
+    PUBLIC = {"/health", "/auth/login", "/auth/signup", "/auth/options", "/auth/google/start", "/auth/google/exchange", "/auth/reset/request", "/auth/reset/complete"}
 
     def __init__(self, app):
         self.app = app

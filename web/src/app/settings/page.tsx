@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import {
   Workspace,
   PageHeading,
@@ -7,7 +8,7 @@ import {
   Loading,
   useAccount,
 } from "@/components/workspace";
-import { api } from "@/lib/api";
+import { api, startGoogle, type AuthOptions } from "@/lib/api";
 const labels: Record<string, string> = {
   name: "Preferred name",
   business: "Business",
@@ -26,8 +27,16 @@ function Settings() {
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
   const [old, setOld] = useState("");
+  const [options, setOptions] = useState<AuthOptions | null>(null);
   const [next, setNext] = useState("");
   useEffect(() => {
+    api<AuthOptions>("auth/options").then(setOptions).catch(() => {});
+    const code = new URLSearchParams(window.location.search).get("google");
+    if (code) queueMicrotask(() => {
+      if (code === "linked") setInfo("Google is now connected to your account.");
+      else setError(code === "conflict" ? "Choose the Google account with your matching Outrivo email, and make sure it is not already connected elsewhere." : "Google linking was not completed. Please try again.");
+      history.replaceState(null, "", "/settings");
+    });
     api<{ facts: Record<string, string>; allowed_keys: string[] }>("memory")
       .then((d) => {
         setFacts(d.facts);
@@ -35,6 +44,19 @@ function Settings() {
       })
       .catch((e) => setError(e.message));
   }, []);
+  async function verify() {
+    setBusy(true); setError(""); setInfo("");
+    try {
+      const data = await api<{ already_verified?: boolean }>("auth/verification/request", "POST", {});
+      setInfo(data.already_verified ? "Your email is already verified. Refresh to see the status." : "Verification email sent. Open the link while signed into this account.");
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function connectGoogle() {
+    setBusy(true); setError("");
+    try { await startGoogle("link"); }
+    catch (e) { setError((e as Error).message); setBusy(false); }
+  }
   async function save(key: string) {
     setBusy(true);
     setError("");
@@ -78,10 +100,10 @@ function Settings() {
         <p>
           <strong>{user.name}</strong> · {user.email}
         </p>
-        <small className="ws-muted">
-          Account email is not verified. Account recovery by email is not yet
-          configured.
-        </small>
+        <div className="account-setting"><div><strong>Email verification</strong><p className="ws-muted">{user.email_verified ? "Verified email address" : "Verify your address to enable password recovery."}</p></div>{user.email_verified ? <span className="account-status verified">Verified</span> : <button className="ws-button" disabled={busy || !options?.email} onClick={verify}>Send verification email</button>}</div>
+        {options?.email === false && <small className="ws-muted">Email delivery is not enabled yet.</small>}
+        <div className="account-setting"><div><strong>Google sign-in</strong><p className="ws-muted">{user.google_linked ? "Google is connected to this account." : "Connect your matching Google account for easy sign-in."}</p></div>{user.google_linked ? <span className="account-status verified">Connected</span> : <button className="ws-button" disabled={busy || !options?.google} onClick={connectGoogle}>Connect Google</button>}</div>
+        {options?.google === false && <small className="ws-muted">Google sign-in is not enabled yet.</small>}
         <p className="ws-muted">
           Account ID: <code>{user.id}</code>
         </p>
@@ -89,7 +111,7 @@ function Settings() {
       {info && <Notice>{info}</Notice>}
       {error && <Notice error>{error}</Notice>}
       <section className="ws-card">
-        <h2>Business memory</h2>
+        <div className="ws-card-heading"><h2>Business memory</h2><Link className="ws-button" href="/onboarding">Business setup</Link></div>
         <p className="ws-muted">
           These details help Outrivo personalize conversations across chats. You
           can edit or clear them.
@@ -120,7 +142,7 @@ function Settings() {
           <Loading />
         )}
       </section>
-      <section className="ws-card">
+      {user.has_password !== false ? <section className="ws-card">
         <h2>Change password</h2>
         <form className="ws-form" onSubmit={password}>
           <label>
@@ -149,7 +171,7 @@ function Settings() {
             Update password
           </button>
         </form>
-      </section>
+      </section> : <section className="ws-card"><h2>Password</h2><p className="ws-muted">This account uses Google sign-in. You do not have an Outrivo password.</p></section>}
     </>
   );
 }

@@ -14,7 +14,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
-from . import chat_service, auth, workspace, safety
+from . import chat_service, auth, workspace, safety, accounts
 from .db import get_pool
 from .middleware import ChatGuardMiddleware, RequestContextMiddleware
 
@@ -47,6 +47,7 @@ app.add_middleware(
     expose_headers=["X-Request-ID"],
 )
 app.include_router(auth.router)
+app.include_router(accounts.router)
 app.include_router(workspace.router)
 
 

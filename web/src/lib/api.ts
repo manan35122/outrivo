@@ -3,6 +3,10 @@ export type User = {
   name: string;
   email: string;
   is_admin?: boolean;
+  email_verified?: boolean;
+  google_linked?: boolean;
+  has_password?: boolean;
+  onboarding_complete?: boolean;
 };
 export type Lead = {
   id: number;
@@ -104,4 +108,15 @@ export function safeUrl(url: string | null | undefined) {
   } catch {
     return null;
   }
+}
+
+export type AuthOptions = { google: boolean; email: boolean };
+export async function startGoogle(mode: "login" | "link" = "login") {
+  const res = await fetch("/api/auth/google/start", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Outrivo-Request": "1" },
+    body: JSON.stringify({ mode }), cache: "no-store",
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.detail || "Google sign-in is unavailable.");
+  window.location.assign(result.url);
 }

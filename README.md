@@ -9,12 +9,12 @@
 - **Assistant / History** save conversations per account and reopen them across browsers.
 - **Leads** supports manual CRUD, stage updates, CSV import/export, and small on-demand OpenStreetMap searches in supported Pakistani cities through the free dresel.systems Asia Overpass endpoint. Public map listings are not verified; missing contact details remain missing. The public service is best-effort and may rate-limit or be unavailable. Data attribution: [OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright).
 - **Outreach** creates/edits/deletes drafts; opens an email app or copies text. You must actually send a message yourself before marking it sent. No automated transmission.
-- **Settings** edit/delete business memories, change the password, and sign out. Email verification, automated password recovery, and MFA are not configured; use a unique password and an address you control.
-- **Usage** displays actual provider/model calls and the user's own aggregate usage. A deployment owner can explicitly set `ADMIN_USER_ID` to their confirmed account ID to enable the protected aggregate `GET /admin/overview` endpoint. Never assign administrator access based on an unverified email.
+- **Settings** edit/delete business memories, change the password, connect Google, verify account email, and sign out. Guided onboarding saves the business profile in the assistant’s existing per-account memory. Google and transactional email are feature-gated until their server-side credentials are supplied. See [Phase 1 setup](docs/phase1-accounts.md). MFA is not configured.
+- **Usage** displays the user's aggregate usage and daily token chart. Model/provider details are restricted to the deployment owner. A deployment owner can explicitly set `ADMIN_USER_ID` to their confirmed account ID to enable the protected aggregate `GET /admin/overview` endpoint. Never assign administrator access based on an unverified email.
 
 ### Deployment (existing production)
 
-1. Apply `agent/migrations/002_workspace.sql` to the existing Neon database (test on a branch first). Fresh databases can run all of `agent/schema.sql`.
+1. Apply `agent/migrations/002_workspace.sql` and `agent/migrations/003_accounts_onboarding.sql` to the existing Neon database (test on a branch first). Fresh databases can run all of `agent/schema.sql`.
 2. Render continues to use the existing Groq/OpenRouter keys and database URL. No Clerk or new paid-provider credentials are necessary. The background fallback connectivity probe consumes a small amount of quota at most once every 24 hours per configured model; set `PROBE_FALLBACK_ON_STARTUP=0` to disable it. Deploy the backend and frontend together; earlier anonymous API clients will receive 401.
 3. Vercel project root is `web`; set server-side `AGENT_API_URL` if using a different backend (defaults to the existing Render URL; the older public variable is accepted for compatibility). Browser clients call the same-origin proxy, never Render directly.
 4. Create your account using the signup page and sign in. Legacy records are intentionally not auto-linked; arrange an owner-verified migration if needed.

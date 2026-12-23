@@ -19,7 +19,7 @@ if TEST_DB:
     os.environ["DATABASE_URL"] = TEST_DB
 
 SCHEMA = Path(__file__).resolve().parent.parent / "schema.sql"
-TABLES = "leads, outreach, pending_actions, user_memories, usage_log, workspace_turns, workspace_threads, app_sessions, app_users"
+TABLES = "leads, outreach, pending_actions, user_memories, usage_log, workspace_turns, workspace_threads, auth_action_tokens, app_sessions, app_users"
 CHECKPOINT_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
 
 

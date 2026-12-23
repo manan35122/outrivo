@@ -69,7 +69,7 @@ export function Workspace({ children }: { children: ReactNode }) {
     <Account.Provider value={user}>
       <div className="ws-layout">
         <aside className="ws-sidebar">
-          <Link className="ws-brand" href="/">
+          <Link className="ws-brand" href="/dashboard" aria-label="Outrivo dashboard">
             <span className="brand-mark" aria-hidden="true" />
             <strong>
               outrivo<span>.</span>

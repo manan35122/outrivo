@@ -494,3 +494,30 @@ button:focus-visible, a:focus-visible { outline: 2px solid #519b63; outline-offs
 .auth-preview-card{animation:auth-card-in .8s cubic-bezier(.2,.8,.2,1) both;}
 @keyframes auth-card-in {from{opacity:0;transform:perspective(1000px) rotateY(-14deg) rotateX(12deg) rotateZ(-4deg) translateY(12px)}to{opacity:1;transform:perspective(1000px) rotateY(-8deg) rotateX(7deg) rotateZ(-2deg)}}
 @media(max-width:760px){.ws-nav-item{flex-shrink:0}.ws-nav a.active::before{display:none}}
+
+/* Phase 1: account flows and personalized business setup. */
+.auth-google{width:100%;display:flex;justify-content:center;align-items:center;gap:12px;min-height:44px;font-weight:750}
+.auth-google:disabled{opacity:.55;cursor:not-allowed}
+.google-letter{font-size:19px;font-weight:800;color:#4285f4;line-height:1}
+.auth-or{display:flex;align-items:center;gap:12px;color:#68766c;font-size:11px;font-weight:650;white-space:nowrap}
+.auth-or::before,.auth-or::after{content:"";height:1px;background:#dfe6dc;flex:1}
+.auth-forgot{align-self:flex-end;font-size:12px}
+.auth-form .ws-link:last-child{font-size:13px}
+.account-setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;border-top:1px solid var(--line);margin-top:10px}
+.account-setting strong{font-size:14px}
+.account-setting p{margin:4px 0 0}
+.account-status{font-size:12px;padding:6px 10px;border-radius:20px;font-weight:750;background:#e2eedc;color:#285e44;flex-shrink:0}
+.account-banner{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.account-banner h2{margin-bottom:5px}
+.onboarding-card{max-width:760px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:24px;padding:32px}
+.onboarding-progress{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.onboarding-progress>div{padding-bottom:13px;border-bottom:2px solid #dfe6dc;display:flex;align-items:center;gap:8px;font-size:12px;color:#849187}
+.onboarding-progress>div>span{height:27px;width:27px;flex-shrink:0;display:grid;place-items:center;border-radius:50%;background:#edf1e9;font-weight:800}
+.onboarding-progress>div.current{color:#214d35;border-color:#285e44}
+.onboarding-progress>div.current>span{color:white;background:#285e44}
+.onboarding-progress>div.done{color:#285e44;border-color:#a6cb84}
+.onboarding-progress>div.done>span{background:#d8f59b;color:#285e44}
+.onboarding-card .ws-form{gap:16px}
+.onboarding-card textarea{min-height:78px}
+.onboarding-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+@media(max-width:600px){.onboarding-card{padding:18px;gap:18px}.onboarding-progress{gap:6px}.onboarding-progress>div{font-size:10px;flex-direction:column;align-items:flex-start}.account-banner,.account-setting{align-items:flex-start;flex-direction:column}.account-banner .ws-button{width:100%}}

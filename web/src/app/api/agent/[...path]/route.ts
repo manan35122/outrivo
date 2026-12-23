@@ -9,7 +9,7 @@ const COOKIE = "outrivo_session";
 export const maxDuration = 60;
 
 function allowed(path: string) {
-  return /^(?:auth\/(?:login|signup|me|logout|password)|chat|dashboard|leads(?:\/\d+|\/import)?|threads(?:\/[\w-]+)?|outreach(?:\/\d+(?:\/sent)?)?|memory(?:\/[a-z_]+)?|discovery(?:\/options|\/save)?|admin\/overview)$/.test(
+  return /^(?:auth\/(?:login|signup|me|logout|password|options|verification\/(?:request|complete)|reset\/(?:request|complete)|onboarding)|chat|dashboard|leads(?:\/\d+|\/import)?|threads(?:\/[\w-]+)?|outreach(?:\/\d+(?:\/sent)?)?|memory(?:\/[a-z_]+)?|discovery(?:\/options|\/save)?|admin\/overview)$/.test(
     path,
   );
 }
@@ -38,7 +38,8 @@ async function forward(
       );
     }
   }
-  const publicAuth = path === "auth/login" || path === "auth/signup";
+  const sessionAuth = path === "auth/login" || path === "auth/signup";
+  const publicAuth = sessionAuth || ["auth/options", "auth/reset/request", "auth/reset/complete"].includes(path);
   const token = request.cookies.get(COOKIE)?.value;
   if (!publicAuth && !token)
     return NextResponse.json({ detail: "Please sign in." }, { status: 401 });
@@ -73,8 +74,8 @@ async function forward(
       },
     );
     const data = await response.json();
-    const sessionToken = publicAuth && response.ok ? data.token : undefined;
-    if (publicAuth) delete data.token;
+    const sessionToken = sessionAuth && response.ok ? data.token : undefined;
+    if (sessionAuth) delete data.token;
     const result = NextResponse.json(data, {
       status: response.status,
       headers: { "Cache-Control": "no-store" },

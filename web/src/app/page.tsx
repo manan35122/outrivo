@@ -1,5 +1,6 @@
 import Link from "next/link";
 import ProductScene, { DemoOutreach } from "@/components/product-scene";
+import { LandingSession, LandingAccountLink } from "@/components/landing-session";
 
 function Brand({ light = false }: { light?: boolean }) {
   return <Link href="/" aria-label="Outrivo home" className={"lp-brand" + (light ? " light" : "")}><span className="brand-mark" aria-hidden="true" /><span>outrivo<span className="brand-period">.</span></span></Link>;
@@ -10,7 +11,7 @@ function Arrow() {
 
 export default function Home() {
   return (
-    <div className="lp">
+    <LandingSession><div className="lp">
       <a href="#main-content" className="skip-link">Skip to content</a>
       <header className="lp-header">
         <Brand />
@@ -19,8 +20,8 @@ export default function Home() {
           <a href="#workflow">How it works</a>
         </nav>
         <div className="lp-header-actions">
-          <Link href="/login" className="lp-login">Sign in</Link>
-          <Link href="/signup" className="lp-button lp-button-dark">Get started <Arrow /></Link>
+          <LandingAccountLink href="/login" className="lp-login" hideWhenSignedIn>Sign in</LandingAccountLink>
+          <LandingAccountLink href="/signup" className="lp-button lp-button-dark">Get started <Arrow /></LandingAccountLink>
         </div>
       </header>
 
@@ -31,7 +32,7 @@ export default function Home() {
             <h1>Find prospects.<br />Start <span>conversations.</span></h1>
             <p className="lp-hero-description">Discover businesses, organize your leads and write thoughtful outreach. From first search to first conversation, in one workspace.</p>
             <div className="lp-hero-actions">
-              <Link href="/signup" className="lp-button lp-button-accent">Create your workspace <Arrow /></Link>
+              <LandingAccountLink href="/signup" className="lp-button lp-button-accent">Create your workspace <Arrow /></LandingAccountLink>
               <a href="#product" className="lp-button lp-button-ghost">Explore the product <span aria-hidden="true">↓</span></a>
             </div>
             <p className="lp-hero-note">Free to start, with no payment setup required.</p>
@@ -93,7 +94,7 @@ export default function Home() {
                 <span className="lp-feature-tag">AI outreach</span>
                 <h3>Write the introduction, not the template.</h3>
                 <p>Tell your assistant about your offer and audience. It helps draft relevant messages; you decide what to send and when.</p>
-                <Link href="/signup" className="lp-text-link">Start drafting <Arrow /></Link>
+                <LandingAccountLink href="/signup" className="lp-text-link">Start drafting <Arrow /></LandingAccountLink>
               </div>
               <div className="lp-feature-art lp-outreach-art">
                 <div className="lp-outreach-preview" aria-label="Example outreach draft"><DemoOutreach /></div>
@@ -106,7 +107,7 @@ export default function Home() {
           <div className="lp-how-copy">
             <h2>Work the way<br />you actually sell.</h2>
             <p>Use conversational AI when it helps, and stay in control when it matters.</p>
-            <Link href="/signup" className="lp-button lp-button-dark">Try Outrivo <Arrow /></Link>
+            <LandingAccountLink href="/signup" className="lp-button lp-button-dark">Try Outrivo <Arrow /></LandingAccountLink>
           </div>
           <div className="lp-how-list">
             <div><span className="lp-how-icon">◎</span><section><h3>Set your target.</h3><p>Describe your business, offer and ideal customer. Outrivo remembers your preferences across conversations.</p></section></div>
@@ -118,14 +119,14 @@ export default function Home() {
         <section className="lp-cta">
           <div className="lp-cta-lines" aria-hidden="true" />
           <div><h2>Make your next<br />conversation count.</h2><p>Bring your business goals. Get your pipeline moving today.</p></div>
-          <Link href="/signup" className="lp-button lp-button-accent">Create free workspace <Arrow /></Link>
+          <LandingAccountLink href="/signup" className="lp-button lp-button-accent">Create free workspace <Arrow /></LandingAccountLink>
         </section>
       </main>
       <footer className="lp-footer">
         <Brand />
         <span>© 2026 Outrivo</span>
-        <nav aria-label="Footer links"><a href="#product">Product</a><a href="#workflow">Workflow</a><Link href="/login">Sign in</Link></nav>
+        <nav aria-label="Footer links"><a href="#product">Product</a><a href="#workflow">Workflow</a><LandingAccountLink href="/login">Sign in</LandingAccountLink></nav>
       </footer>
-    </div>
+    </div></LandingSession>
   );
 }

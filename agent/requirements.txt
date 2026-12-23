@@ -9,3 +9,5 @@ langchain-groq==1.2.1
 langchain-openrouter==0.3.0
 psycopg[binary,pool]==3.3.9
 argon2-cffi==25.1.0
+
+google-auth[requests]==2.63.7

@@ -39,6 +39,8 @@ function Dashboard() {
           </Link>
         }
       />
+      {!user.onboarding_complete && <section className="ws-card account-banner"><div><h2>Personalize your workspace</h2><p className="ws-muted">Tell Outrivo about your business, target customers and outreach preferences.</p></div><Link href="/onboarding" className="ws-button ws-primary">Set up your workspace →</Link></section>}
+      {!user.email_verified && <section className="ws-card account-banner"><div><h2>Verify your email</h2><p className="ws-muted">Protect access to your account and enable password recovery when email delivery is available.</p></div><Link href="/settings" className="ws-button">Account settings →</Link></section>}
       {error ? (
         <Notice error>{error}</Notice>
       ) : !data ? (
