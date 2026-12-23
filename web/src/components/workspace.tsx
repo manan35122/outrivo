@@ -56,7 +56,7 @@ export function Workspace({ children }: { children: ReactNode }) {
   if (!user)
     return (
       <div className="workspace-loading">
-        <div className="brand-mark">O</div>
+        <div className="brand-mark" aria-hidden="true" />
         <p>{error || "Opening your workspace…"}</p>
         {error && (
           <button className="ws-button" onClick={() => location.reload()}>
@@ -70,23 +70,28 @@ export function Workspace({ children }: { children: ReactNode }) {
       <div className="ws-layout">
         <aside className="ws-sidebar">
           <Link className="ws-brand" href="/">
-            <span className="brand-mark">O</span>
+            <span className="brand-mark" aria-hidden="true" />
             <strong>
               outrivo<span>.</span>
             </strong>
           </Link>
-          <div className="ws-nav">
-            {nav.map(([href, label, icon]) => (
-              <Link
-                key={href}
-                className={path === href ? "active" : ""}
-                href={href}
-              >
-                <span className="ws-nav-icon">{icon}</span>
-                <span>{label}</span>
-              </Link>
+          <nav className="ws-nav" aria-label="Workspace navigation">
+            {nav.map(([href, label, icon], index) => (
+              <div className="ws-nav-item" key={href}>
+                {(index === 0 || index === 5) && (
+                  <span className="ws-nav-caption">{index === 0 ? "Workspace" : "Account"}</span>
+                )}
+                <Link
+                  className={path === href ? "active" : ""}
+                  href={href}
+                  aria-current={path === href ? "page" : undefined}
+                >
+                  <span className="ws-nav-icon" aria-hidden="true">{icon}</span>
+                  <span>{label}</span>
+                </Link>
+              </div>
             ))}
-          </div>
+          </nav>
           <div className="ws-account">
             <div className="ws-avatar">
               {user.name.slice(0, 1).toUpperCase()}
@@ -165,7 +170,7 @@ export function Empty({
 }) {
   return (
     <div className="ws-empty">
-      <span className="ws-empty-icon">◇</span>
+      <span className="ws-empty-icon" aria-hidden="true">◇</span>
       <h3>{title}</h3>
       <p>{description}</p>
       {action}
@@ -176,5 +181,5 @@ export function Stage({ value }: { value: string }) {
   return <span className={"ws-stage ws-stage-" + value}>{value}</span>;
 }
 export function Loading() {
-  return <div className="ws-loading">Loading workspace data…</div>;
+  return <div className="ws-loading" role="status">Loading workspace data…</div>;
 }

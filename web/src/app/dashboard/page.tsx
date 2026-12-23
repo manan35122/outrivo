@@ -32,7 +32,7 @@ function Dashboard() {
     <>
       <PageHeading
         title={"Welcome, " + user.name.split(" ")[0]}
-        subtitle="Here’s what’s happening in your sales workspace."
+        subtitle="Review your active pipeline, outreach and next steps."
         action={
           <Link href="/assistant" className="ws-button ws-primary">
             ✦ Start a conversation

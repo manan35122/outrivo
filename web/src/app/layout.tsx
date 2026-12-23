@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: "Outrivo | AI Sales Workspace",
+  title: "Outrivo — Your AI sales workspace",
+  applicationName: "Outrivo",
   description:
     "Discover public business listings, organize leads, and prepare personalized outreach.",
 };

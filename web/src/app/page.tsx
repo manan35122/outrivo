@@ -1,291 +1,131 @@
 import Link from "next/link";
+import ProductScene, { DemoOutreach } from "@/components/product-scene";
 
-const features = [
-  {
-    number: "01",
-    title: "Find better leads",
-    description:
-      "Discover potential customers and businesses that match your ideal customer profile.",
-    icon: "◎",
-  },
-  {
-    number: "02",
-    title: "Business listings",
-    description:
-      "Find public business listings and keep relevant details organized. Verify details before contacting a business.",
-    icon: "⌕",
-  },
-  {
-    number: "03",
-    title: "Create outreach",
-    description:
-      "Generate personalized outreach messages that help you start meaningful conversations.",
-    icon: "↗",
-  },
-  {
-    number: "04",
-    title: "Grow your pipeline",
-    description:
-      "Keep your prospects, research and outreach organized in one intelligent workspace.",
-    icon: "▥",
-  },
-];
-
-const suggestions = [
-  "Find potential customers",
-  "Research a business",
-  "Draft an outreach email",
-];
-
-function ArrowIcon() {
-  return <span aria-hidden="true">↗</span>;
+function Brand({ light = false }: { light?: boolean }) {
+  return <Link href="/" aria-label="Outrivo home" className={"lp-brand" + (light ? " light" : "")}><span className="brand-mark" aria-hidden="true" /><span>outrivo<span className="brand-period">.</span></span></Link>;
 }
-
-function ProductPreview() {
-  return (
-    <div className="preview-window">
-      <div className="preview-topbar">
-        <div className="flex items-center gap-2">
-          <span className="brand-mark small">o</span>
-          <span className="font-semibold text-slate-800">outrivo</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="status-dot" />
-          <span className="text-xs text-slate-500">Illustrative preview</span>
-          <div className="avatar">M</div>
-        </div>
-      </div>
-
-      <div className="preview-body">
-        <aside className="preview-sidebar">
-          <div className="sidebar-action">＋ New conversation</div>
-          <p className="sidebar-label">WORKSPACE</p>
-          <div className="sidebar-link active">◈ Overview</div>
-          <div className="sidebar-link">◎ Find leads</div>
-          <div className="sidebar-link">⌕ Research</div>
-          <div className="sidebar-link">↗ Outreach</div>
-          <div className="sidebar-link">▤ Conversations</div>
-          <div className="sidebar-bottom">⚙ Settings</div>
-        </aside>
-
-        <div className="preview-chat">
-          <div className="preview-greeting">
-            <span className="eyebrow">YOUR AI BUSINESS ASSISTANT</span>
-            <h3>What can I help you achieve?</h3>
-            <p>
-              Find opportunities, research businesses and build your pipeline.
-            </p>
-          </div>
-
-          <div className="chat-message user-message">
-            Find me potential dental clinics in Lahore for outreach.
-          </div>
-
-          <div className="assistant-message">
-            <div className="assistant-avatar">o</div>
-            <div>
-              <strong>Here&apos;s how we can get started.</strong>
-              <p>
-                I&apos;ll help you identify relevant dental clinics, research their
-                businesses and prepare personalized outreach.
-              </p>
-              <div className="result-tags">
-                <span>Lead discovery</span>
-                <span>Business research</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="preview-input">
-            <span>Ask Outrivo anything...</span>
-            <span className="send-button">↑</span>
-          </div>
-          <p className="preview-disclaimer">
-            Outrivo can make mistakes. Review important information.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
+function Arrow() {
+  return <span className="lp-arrow" aria-hidden="true">↗</span>;
 }
 
 export default function Home() {
   return (
-    <main>
-      <header className="site-header">
-        <Link href="/" className="brand" aria-label="Outrivo home">
-          <span className="brand-mark">o</span>
-          <span>outrivo<span className="brand-period">.</span></span>
-        </Link>
-
-        <nav className="desktop-nav">
-          <a href="#features">Features</a>
-          <a href="#how-it-works">How it works</a>
-          <a href="#about">About</a>
+    <div className="lp">
+      <a href="#main-content" className="skip-link">Skip to content</a>
+      <header className="lp-header">
+        <Brand />
+        <nav aria-label="Main navigation">
+          <a href="#product">Product</a>
+          <a href="#workflow">How it works</a>
         </nav>
-
-        <div className="header-actions">
-          <a href="/login" className="login-link">Log in</a>
-          <a href="/signup" className="button button-dark header-cta">
-            Get started <ArrowIcon />
-          </a>
+        <div className="lp-header-actions">
+          <Link href="/login" className="lp-login">Sign in</Link>
+          <Link href="/signup" className="lp-button lp-button-dark">Get started <Arrow /></Link>
         </div>
       </header>
 
-      <section className="hero-section">
-        <div className="hero-glow" />
-        <div className="hero-content">
-          <div className="announcement">
-            <span className="announcement-dot" />
-            YOUR BUSINESS, WITH AN AI ADVANTAGE
-            <span>↗</span>
+      <main id="main-content">
+        <section className="lp-hero">
+          <div className="lp-hero-content">
+            <p className="lp-kicker"><span className="lp-kicker-dot" /> AI-powered sales workspace</p>
+            <h1>Find prospects.<br />Start <span>conversations.</span></h1>
+            <p className="lp-hero-description">Discover businesses, organize your leads and write thoughtful outreach. From first search to first conversation, in one workspace.</p>
+            <div className="lp-hero-actions">
+              <Link href="/signup" className="lp-button lp-button-accent">Create your workspace <Arrow /></Link>
+              <a href="#product" className="lp-button lp-button-ghost">Explore the product <span aria-hidden="true">↓</span></a>
+            </div>
+            <p className="lp-hero-note">Free to start, with no payment setup required.</p>
           </div>
+          <ProductScene />
+        </section>
 
-          <h1>
-            Less searching.
-            <br />
-            More <span className="gradient-text">growing.</span>
-          </h1>
-
-          <p className="hero-description">
-            Meet your AI-powered business assistant. Find leads, research
-            companies and create personalized outreach — all from one place.
-          </p>
-
-          <div className="hero-actions">
-            <a href="/signup" className="button button-dark">
-              Start with Outrivo <ArrowIcon />
-            </a>
-            <a href="#features" className="button button-light">
-              Explore features
-            </a>
-          </div>
-
-          <div className="hero-note">
-            <span>✦</span> Your smarter way to find and connect with customers.
-          </div>
+        <div className="lp-workflow-strip" aria-label="Outrivo workflow">
+          <span>Discover prospects</span><span className="lp-strip-arrow" aria-hidden="true">→</span>
+          <span>Build your pipeline</span><span className="lp-strip-arrow" aria-hidden="true">→</span>
+          <span>Draft outreach</span><span className="lp-strip-arrow" aria-hidden="true">→</span>
+          <span>Follow up</span>
         </div>
 
-        <div className="hero-preview">
-          <div className="preview-decoration decoration-one" />
-          <div className="preview-decoration decoration-two" />
-          <ProductPreview />
-        </div>
-
-        <div className="hero-bottom">
-          <span>ONE WORKSPACE</span>
-          <span className="hero-bottom-line" />
-          <span>MORE POSSIBILITIES</span>
-        </div>
-      </section>
-
-      <section className="intro-section" id="about">
-        <span className="eyebrow">MEET YOUR NEW WORKFLOW</span>
-        <h2>
-          Everything you need to move
-          <br className="desktop-break" /> your business <span>forward.</span>
-        </h2>
-        <p>
-          Stop switching between tools and repetitive tasks. Let one intelligent
-          assistant help you turn research into relationships and opportunities
-          into customers.
-        </p>
-      </section>
-
-      <section className="features-section" id="features">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow">BUILT FOR MOMENTUM</span>
-            <h2>Meet your business toolkit.</h2>
+        <section id="product" className="lp-section lp-product">
+          <div className="lp-section-heading">
+            <h2>Everything between a lead<br className="lp-desktop-break" /> and a conversation.</h2>
+            <p>Less scattered research and spreadsheet work. More time to build meaningful relationships.</p>
           </div>
-          <p>
-            From the first prospect to the first conversation, Outrivo helps
-            you make every step count.
-          </p>
-        </div>
-
-        <div className="feature-grid">
-          {features.map((feature) => (
-            <article className="feature-card" key={feature.number}>
-              <div className="feature-card-top">
-                <span className="feature-icon">{feature.icon}</span>
-                <span className="feature-number">{feature.number}</span>
+          <div className="lp-product-grid">
+            <article className="lp-feature lp-feature-discover">
+              <div className="lp-feature-copy">
+                <span className="lp-feature-tag">Lead discovery</span>
+                <h3>Find businesses worth talking to.</h3>
+                <p>Search public listings by location and industry, or add leads from your own CSV. Review their details before contacting them.</p>
               </div>
-              <h3>{feature.title}</h3>
-              <p>{feature.description}</p>
-              <a href="/signup" className="feature-link">
-                Explore feature <ArrowIcon />
-              </a>
+              <div className="lp-feature-art lp-discover-art" aria-hidden="true">
+                <div className="lp-mini-window">
+                  <div className="lp-mini-head"><span>Discover businesses</span><span className="lp-mini-search">⌕</span></div>
+                  <div className="lp-mini-filters"><span>Islamabad <b>⌄</b></span><span>Dental clinics <b>⌄</b></span></div>
+                  <div className="lp-mini-result"><i className="lp-check">✓</i><div><b>Northstar Dental</b><small>Public business listing · sample</small></div><span>↗</span></div>
+                  <div className="lp-mini-result"><i className="lp-check checked">✓</i><div><b>Crescent Clinic</b><small>Public business listing · sample</small></div><span>↗</span></div>
+                  <div className="lp-mini-result"><i className="lp-check empty" /><div><b>Oak Dental Studio</b><small>Public business listing · sample</small></div><span>↗</span></div>
+                  <div className="lp-mini-bottom"><small>2 selected</small><b>Save leads →</b></div>
+                </div>
+              </div>
             </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="workflow-section" id="how-it-works">
-        <div className="workflow-copy">
-          <span className="eyebrow">SIMPLE BY DESIGN</span>
-          <h2>
-            Your next big opportunity starts with a <span>conversation.</span>
-          </h2>
-          <p>
-            Just tell Outrivo what you&apos;re trying to achieve. Your AI assistant
-            helps you research, discover and prepare the next step.
-          </p>
-          <a href="/signup" className="button button-dark">
-            Try Outrivo <ArrowIcon />
-          </a>
-        </div>
-
-        <div className="workflow-card">
-          <div className="workflow-card-header">
-            <span className="brand-mark small">o</span>
-            <div>
-              <strong>Start with a simple request</strong>
-              <p>Tell Outrivo what you need.</p>
-            </div>
+            <article className="lp-feature lp-feature-pipeline">
+              <div className="lp-feature-copy">
+                <span className="lp-feature-tag">Pipeline</span>
+                <h3>Keep every opportunity in sight.</h3>
+                <p>Manage lead stages, contact details, saved conversations and next steps in a single CRM.</p>
+              </div>
+              <div className="lp-feature-art lp-pipeline-art" aria-hidden="true">
+                <div className="lp-kanban">
+                  {[
+                    { name: "New", count: 8, items: ["Studio Atlas", "Crescent Clinic"], color: "mint" },
+                    { name: "Contacted", count: 5, items: ["Oak & Co.", "Lumen Studio"], color: "gold" },
+                    { name: "Meeting", count: 3, items: ["Northstar Dental"], color: "blue" },
+                  ].map((column) => <div className="lp-kanban-column" key={column.name}>
+                    <div><span className={"lp-stage-dot " + column.color} /> <b>{column.name}</b><small>{column.count}</small></div>
+                    {column.items.map((item) => <div className="lp-kanban-item" key={item}><strong>{item}</strong><span>Lead · example</span><i /></div>)}
+                  </div>)}
+                </div>
+              </div>
+            </article>
+            <article className="lp-feature lp-feature-outreach">
+              <div className="lp-feature-copy">
+                <span className="lp-feature-tag">AI outreach</span>
+                <h3>Write the introduction, not the template.</h3>
+                <p>Tell your assistant about your offer and audience. It helps draft relevant messages; you decide what to send and when.</p>
+                <Link href="/signup" className="lp-text-link">Start drafting <Arrow /></Link>
+              </div>
+              <div className="lp-feature-art lp-outreach-art">
+                <div className="lp-outreach-preview" aria-label="Example outreach draft"><DemoOutreach /></div>
+              </div>
+            </article>
           </div>
+        </section>
 
-          {suggestions.map((suggestion, index) => (
-            <div className="suggestion-row" key={suggestion}>
-              <span>{["◎", "⌕", "↗"][index]}</span>
-              {suggestion}
-              <span className="suggestion-arrow">↗</span>
-            </div>
-          ))}
-
-          <div className="workflow-input">
-            <span>What would you like to work on?</span>
-            <span className="send-button">↑</span>
+        <section id="workflow" className="lp-section lp-how">
+          <div className="lp-how-copy">
+            <h2>Work the way<br />you actually sell.</h2>
+            <p>Use conversational AI when it helps, and stay in control when it matters.</p>
+            <Link href="/signup" className="lp-button lp-button-dark">Try Outrivo <Arrow /></Link>
           </div>
-          <p className="workflow-caption">A smarter way to get things moving.</p>
-        </div>
-      </section>
+          <div className="lp-how-list">
+            <div><span className="lp-how-icon">◎</span><section><h3>Set your target.</h3><p>Describe your business, offer and ideal customer. Outrivo remembers your preferences across conversations.</p></section></div>
+            <div><span className="lp-how-icon">▦</span><section><h3>Build a real lead list.</h3><p>Discover public listings, import contacts and keep your pipeline up to date.</p></section></div>
+            <div><span className="lp-how-icon">↗</span><section><h3>Review. Send. Follow up.</h3><p>Edit AI-generated drafts and open them in your email app. Nothing is sent automatically.</p></section></div>
+          </div>
+        </section>
 
-      <section className="cta-section">
-        <div className="cta-orb" />
-        <span className="eyebrow">YOUR NEXT MOVE STARTS HERE</span>
-        <h2>
-          Ready to work
-          <br />
-          <span>smarter?</span>
-        </h2>
-        <p>
-          Bring your business goals. Let Outrivo help you take the next step.
-        </p>
-        <a href="/signup" className="button button-white">
-          Get started with Outrivo <ArrowIcon />
-        </a>
-      </section>
-
-      <footer className="site-footer">
-        <Link href="/" className="brand">
-          <span className="brand-mark">o</span>
-          <span>outrivo<span className="brand-period">.</span></span>
-        </Link>
-        <p>Intelligence for your next opportunity.</p>
-        <span className="copyright">© 2026 Outrivo. All rights reserved.</span>
+        <section className="lp-cta">
+          <div className="lp-cta-lines" aria-hidden="true" />
+          <div><h2>Make your next<br />conversation count.</h2><p>Bring your business goals. Get your pipeline moving today.</p></div>
+          <Link href="/signup" className="lp-button lp-button-accent">Create free workspace <Arrow /></Link>
+        </section>
+      </main>
+      <footer className="lp-footer">
+        <Brand />
+        <span>© 2026 Outrivo</span>
+        <nav aria-label="Footer links"><a href="#product">Product</a><a href="#workflow">Workflow</a><Link href="/login">Sign in</Link></nav>
       </footer>
-    </main>
+    </div>
   );
 }
-

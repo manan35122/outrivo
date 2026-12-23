@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { Notice } from "@/components/workspace";
+import { DemoPipeline } from "@/components/product-scene";
 export default function AuthForm({ signup = false }: { signup?: boolean }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -11,6 +12,7 @@ export default function AuthForm({ signup = false }: { signup?: boolean }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -32,23 +34,18 @@ export default function AuthForm({ signup = false }: { signup?: boolean }) {
     <div className="auth-layout">
       <div className="auth-brand-panel">
         <Link href="/" className="ws-brand">
-          <span className="brand-mark">O</span>
-          <strong>outrivo.</strong>
+          <span className="brand-mark" aria-hidden="true" />
+          <strong>outrivo<span>.</span></strong>
         </Link>
         <div>
-          <span className="auth-pill">YOUR SALES WORKSPACE</span>
-          <h1>Better conversations start here.</h1>
-          <p>
-            Find and organize prospects, prepare personal outreach, and keep
-            your AI assistant in sync with your business.
-          </p>
-          <div className="auth-feature">
-            ✦ AI-assisted discovery and drafting
+          <h1>Your pipeline.<br /><span>Your next move.</span></h1>
+          <p>Discover businesses, prepare outreach and stay on top of every conversation.</p>
+          <div className="auth-preview-card">
+            <div className="auth-preview-card-header"><span>Workspace overview</span><small>Sample data</small></div>
+            <DemoPipeline compact />
           </div>
-          <div className="auth-feature">◎ One organized sales pipeline</div>
-          <div className="auth-feature">↗ You stay in control of sending</div>
         </div>
-        <small>Outrivo · A smarter way to build relationships</small>
+        <small>Outrivo · AI sales workspace</small>
       </div>
       <main className="auth-form-panel">
         <Link href="/" className="ws-muted">
@@ -89,18 +86,21 @@ export default function AuthForm({ signup = false }: { signup?: boolean }) {
           </label>
           <label>
             Password
-            <input
-              required
-              type="password"
-              minLength={signup ? 12 : 1}
-              maxLength={128}
-              autoComplete={signup ? "new-password" : "current-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={
-                signup ? "At least 12 characters" : "Enter your password"
-              }
-            />
+            <div className="auth-password-field">
+              <input
+                required
+                type={showPassword ? "text" : "password"}
+                minLength={signup ? 12 : 1}
+                maxLength={128}
+                autoComplete={signup ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={signup ? "At least 12 characters" : "Enter your password"}
+              />
+              <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
           </label>
           {signup && (
             <small>
