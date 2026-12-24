@@ -2,7 +2,7 @@
 import Link from "next/link";
 import {useRouter,useSearchParams} from "next/navigation";
 import {useEffect,useState,Suspense,type FormEvent} from "react";
-import {Workspace, PageHeading, Notice, Loading, Empty, Stage} from "@/components/workspace";
+import {PageHeading, Notice, Loading, Empty, Stage} from "@/components/workspace";
 import {ApiError,api,display,type Lead} from "@/lib/api";
 import {type Campaign,type CampaignDetail,type SequenceStep,type Template,type Recipient,todayISO,shortDay,VARIABLES,firstStep,followupStep} from "@/lib/campaigns";
 
@@ -193,4 +193,4 @@ function Campaigns(){
     </>}
   </>;
 }
-export default function Page(){return <Suspense fallback={<Loading/>}><Workspace><Campaigns/></Workspace></Suspense>;}
+export default function Page(){return <Suspense fallback={<Loading/>}><><Campaigns/></></Suspense>;}

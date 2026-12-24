@@ -3,7 +3,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Workspace,
   PageHeading,
   Notice,
   useAccount,
@@ -213,8 +212,8 @@ function Chat() {
 }
 export default function Page() {
   return (
-    <Workspace>
+    <>
       <Chat />
-    </Workspace>
+    </>
   );
 }

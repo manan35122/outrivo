@@ -2,7 +2,7 @@
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {useEffect,useState} from "react";
-import {Workspace,PageHeading,Notice,Loading,Empty,Stage,useActiveTeam} from "@/components/workspace";
+import {PageHeading,Notice,Loading,Empty,Stage,useActiveTeam} from "@/components/workspace";
 import {api,date} from "@/lib/api";
 import {type DailyPlan,todayISO,shortDay} from "@/lib/campaigns";
 
@@ -29,4 +29,4 @@ function Today(){
     </>}
   </>;
 }
-export default function Page(){return <Workspace><Today/></Workspace>;}
+export default function Page(){return <><Today/></>;}

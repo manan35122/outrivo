@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  Workspace,
   PageHeading,
   Notice,
   Loading,
@@ -71,8 +70,8 @@ function History() {
 }
 export default function Page() {
   return (
-    <Workspace>
+    <>
       <History />
-    </Workspace>
+    </>
   );
 }

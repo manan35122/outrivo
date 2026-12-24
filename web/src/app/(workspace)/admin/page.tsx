@@ -2,7 +2,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Workspace,
   PageHeading,
   Notice,
   Loading,
@@ -227,8 +226,8 @@ function UsagePage() {
 }
 export default function Page() {
   return (
-    <Workspace>
+    <>
       <UsagePage />
-    </Workspace>
+    </>
   );
 }

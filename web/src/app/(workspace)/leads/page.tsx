@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  Workspace,
   PageHeading,
   Notice,
   Loading,
@@ -50,7 +49,7 @@ type Options = {
 function Leads() {
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [total,setTotal] = useState(0);
-  const [view,setView] = useState<"pipeline"|"table">("pipeline");
+  const [view,setView] = useState<"pipeline"|"table">("table");
   const [industry,setIndustry] = useState("");
   const [locationFilter,setLocationFilter] = useState("");
   const [source,setSource] = useState("");
@@ -74,13 +73,21 @@ function Leads() {
   const [category, setCategory] = useState("dental");
   const [results, setResults] = useState<PublicLead[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [paging,setPaging]=useState(false);
+  const request = useRef(0);
   async function refresh() {
+    const version=++request.current;
+    setPaging(true);
     try {
       const first = await api<{ leads: Lead[];total:number }>("leads");
+      if(version!==request.current)return;
       let rows = first.leads;
+      setLeads(rows);
+      setTotal(first.total);
       // Load the current account in bounded pages to support global filtering and export.
       while (rows.length < first.total && rows.length < 2000) {
         const next = await api<{leads:Lead[];total:number}>("leads?offset="+rows.length);
+        if(version!==request.current)return;
         if (!next.leads.length) break;
         rows=rows.concat(next.leads);
       }
@@ -89,19 +96,23 @@ function Leads() {
       setTotal(first.total);
       setSelection(old=>old.filter(id=>rows.some(l=>l.id===id)));
     } catch (e) {
-      setError((e as Error).message);
-    }
+      if(version===request.current)setError((e as Error).message);
+    } finally { if(version===request.current)setPaging(false); }
   }
   useEffect(() => {
     queueMicrotask(() => {
       refresh();
       if (new URLSearchParams(location.search).has("discover"))
         setMode("discover");
-      api<Options>("discovery/options")
-        .then(setOptions)
-        .catch((e) => setError(e.message));
     });
+    return ()=>{request.current++;};
   }, []);
+  useEffect(()=>{
+    if(mode!=="discover"||options)return;
+    let active=true;
+    api<Options>("discovery/options").then(d=>{if(active)setOptions(d);}).catch(e=>{if(active)setError(e.message);});
+    return()=>{active=false;};
+  },[mode,options]);
   const visible = useMemo(
     () =>
       leads?.filter(
@@ -322,7 +333,7 @@ function Leads() {
         </button>
         <button
           className="ws-button"
-          disabled={!visible?.length && !selection.length}
+          disabled={paging || (!visible?.length && !selection.length)}
           onClick={exportLeads}
         >
           ↓ Export {selection.length ? "selected" : "filtered"}
@@ -601,12 +612,13 @@ function Leads() {
         <div className="crm-filters">
           <input aria-label="Search leads" placeholder="Search leads…" value={query} onChange={e=>setQuery(e.target.value)}/>
           <select aria-label="Stage" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All stages</option>{STAGES.map(s=><option key={s}>{s}</option>)}</select>
+          <details className="crm-more-filters"><summary className="ws-button">More filters{[industry,locationFilter,source,minScore,due].filter(Boolean).length>0?" · "+[industry,locationFilter,source,minScore,due].filter(Boolean).length:""} <span aria-hidden="true">⌄</span></summary><div className="crm-extra-fields">
           {([["Industry",industry,setIndustry,"industry"],["Location",locationFilter,setLocationFilter,"city"],["Source",source,setSource,"source"]] as const).map(([label,value,set,key])=><select key={key} aria-label={label} value={value} onChange={e=>set(e.target.value)}><option value="">All {label.toLowerCase()}s</option>{[...new Set((leads||[]).map(l=>l[key]||(key==="source"?"manual":"")).filter(Boolean))].sort().map(v=><option key={v} value={v!}>{v}</option>)}</select>)}
           <select aria-label="Minimum fit score" value={minScore} onChange={e=>setMinScore(e.target.value)}><option value="">Any fit score</option><option value="40">40+ fit</option><option value="60">60+ fit</option><option value="80">80+ fit</option></select>
           <select aria-label="Follow-up filter" value={due} onChange={e=>setDue(e.target.value)}><option value="">Any follow-up</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="upcoming">Upcoming</option><option value="none">Not scheduled</option></select>
-          <button className="ws-button ws-small" onClick={()=>{setQuery("");setFilter("all");setIndustry("");setLocationFilter("");setSource("");setMinScore("");setDue("");}}>Reset</button>
+          <button className="ws-button ws-small" onClick={()=>{setQuery("");setFilter("all");setIndustry("");setLocationFilter("");setSource("");setMinScore("");setDue("");}}>Reset</button></div></details>
         </div>
-        {leads && total>leads.length && <p className="ws-muted">Showing the first {leads.length} of {total} leads; filters and exports apply to loaded leads.</p>}
+        {paging&&leads&&total>leads.length?<p className="ws-muted" role="status">Loading additional leads… showing {leads.length} of {total} so far.</p>:leads && total>leads.length && <p className="ws-muted">Showing the first {leads.length} of {total} leads; filters and exports apply to loaded leads.</p>}
         <div className="crm-selection">
           <label><input type="checkbox" checked={!!visible?.length && visible.every(l=>selection.includes(l.id))} onChange={e=>setSelection(e.target.checked?(visible||[]).slice(0,100).map(l=>l.id):[])}/> Select up to 100</label>
           {selection.length>0 && <><strong>{selection.length} selected</strong><button className="ws-button ws-small" onClick={()=>setSelection([])}>Clear</button></>}
@@ -636,8 +648,8 @@ function Leads() {
 }
 export default function Page() {
   return (
-    <Workspace>
+    <>
       <Leads />
-    </Workspace>
+    </>
   );
 }

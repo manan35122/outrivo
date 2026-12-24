@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import {useEffect,useState,type FormEvent} from "react";
-import {Workspace,PageHeading,Notice,Loading,Empty,useAccount} from "@/components/workspace";
+import {PageHeading,Notice,Loading,Empty,useAccount} from "@/components/workspace";
 import {api,chooseTeam,selectedTeam,date,type TeamSummary} from "@/lib/api";
 type Profile={name:string;offer:string;target_market:string;location:string};
 type Invitation={id:number;expires_at:string;email?:string;team_name?:string};
@@ -59,4 +59,4 @@ function TeamPage(){
     </>}
   </>;
 }
-export default function Page(){return <Workspace><TeamPage/></Workspace>;}
+export default function Page(){return <><TeamPage/></>;}

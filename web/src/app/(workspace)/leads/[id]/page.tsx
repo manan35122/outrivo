@@ -2,7 +2,7 @@
 import Link from "next/link";
 import {useParams} from "next/navigation";
 import {useEffect,useState,Suspense,type FormEvent} from "react";
-import {Workspace,PageHeading,Notice,Loading,Stage,Empty,useActiveTeam} from "@/components/workspace";
+import {PageHeading,Notice,Loading,Stage,Empty,useActiveTeam} from "@/components/workspace";
 import {api,display,date,safeUrl,STAGES,type Lead,type Draft} from "@/lib/api";
 import {Fit,FollowUp} from "@/components/crm";
 type Detail = {lead:Lead;activity:{id:number;kind:string;detail:string;created_at:string}[];outreach:(Draft&{sent_at?:string|null})[]};
@@ -60,4 +60,4 @@ function Profile({id}:{id:string}){
   </>;
 }
 function RouteProfile(){const {id}=useParams<{id:string}>();return <Profile id={id}/>;}
-export default function Page(){return <Suspense fallback={<Loading/>}><Workspace><RouteProfile/></Workspace></Suspense>;}
+export default function Page(){return <Suspense fallback={<Loading/>}><><RouteProfile/></></Suspense>;}

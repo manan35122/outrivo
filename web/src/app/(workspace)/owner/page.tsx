@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import {useEffect,useState} from "react";
-import {Workspace,PageHeading,Notice,Loading,Empty,useAccount} from "@/components/workspace";
+import {PageHeading,Notice,Loading,Empty,useAccount} from "@/components/workspace";
 import {SupportPanel} from "@/components/support-panel";
 import {api,date} from "@/lib/api";
 type Metrics={requests:number;failures:number;avg_ms:number;latest?:string};
@@ -33,4 +33,4 @@ function Platform(){
  </>}
  </>;
 }
-export default function Page(){return <Workspace><Platform/></Workspace>;}
+export default function Page(){return <><Platform/></>;}

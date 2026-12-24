@@ -2,7 +2,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
-  Workspace,
   PageHeading,
   Notice,
   Loading,
@@ -177,8 +176,8 @@ function Settings() {
 }
 export default function Page() {
   return (
-    <Workspace>
+    <>
       <Settings />
-    </Workspace>
+    </>
   );
 }

@@ -73,6 +73,7 @@ export function selectedTeam() {
 }
 export function chooseTeam(id: string) {
   if (id) sessionStorage.setItem(TEAM_KEY, id); else sessionStorage.removeItem(TEAM_KEY);
+  window.dispatchEvent(new Event("outrivo:scope-changed"));
 }
 export function isSharedPage(path: string) {
   return /^\/(dashboard|today|leads|campaigns|outreach)(?:\/|$)/.test(path);
@@ -117,6 +118,10 @@ export async function api<T>(
       window.location.assign("/login");
     const rid = res.headers.get("x-request-id") || undefined;
     throw new ApiError(detail + (rid && res.status >= 500 ? " (Reference: " + rid + ")" : ""), res.status, rid);
+  }
+  if (method !== "GET" && typeof window !== "undefined") {
+    if (/^teams(?:[/?]|$)/.test(path)) window.dispatchEvent(new Event("outrivo:teams-changed"));
+    if (/^auth\/(onboarding|verification|password)(?:[/?]|$)/.test(path)) window.dispatchEvent(new Event("outrivo:account-changed"));
   }
   return result as T;
 }

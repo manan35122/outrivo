@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  Workspace,
   PageHeading,
   Notice,
   Empty,
@@ -12,7 +11,7 @@ import { api, display, date, type Draft, type Lead } from "@/lib/api";
 import {todayISO} from "@/lib/campaigns";
 function Outreach() {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
-  const [leads, setLeads] = useState<Lead[]>([]);
+  const [leads, setLeads] = useState<Lead[] | null>(null);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [filter, setFilter] = useState("all");
@@ -28,12 +27,8 @@ function Outreach() {
     try {
       const id = new URLSearchParams(window.location.search).get("draft");
       setFocused(!!id);
-      const [d, l] = await Promise.all([
-        api<{ outreach: Draft[] }>("outreach"+(id?"?draft_id="+encodeURIComponent(id):"")),
-        api<{ leads: Lead[] }>("leads"),
-      ]);
+      const d = await api<{ outreach: Draft[] }>("outreach"+(id?"?draft_id="+encodeURIComponent(id):""));
       setDrafts(d.outreach);
-      setLeads(l.leads);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -48,6 +43,21 @@ function Outreach() {
       }
     });
   }, []);
+  useEffect(()=>{
+    if(!show||edit||leads)return;
+    let active=true;
+    api<{leads:Lead[];total:number}>("leads").then(async d=>{
+      if(!active)return;
+      let rows=d.leads;
+      while(active&&rows.length<d.total&&rows.length<2000){
+        const next=await api<{leads:Lead[]}>("leads?offset="+rows.length);
+        if(!next.leads.length)break;
+        rows=rows.concat(next.leads);
+      }
+      if(active)setLeads(Array.from(new Map(rows.map(l=>[l.id,l])).values()));
+    }).catch(e=>{if(active)setError(e.message);});
+    return()=>{active=false;};
+  },[show,edit,leads]);
   function start(d?: Draft) {
     setEdit(d?.id || null);
     setLead(d ? String(d.lead_id) : "");
@@ -122,11 +132,7 @@ function Outreach() {
           </button>
         }
       />
-      <Notice>
-        Outrivo does not send emails or messages automatically. Review contact
-        accuracy and permission before sending, then mark the draft sent
-        yourself.
-      </Notice>
+      <p className="ws-quiet-note">Review your drafts, send from your own email or messaging app, then mark them sent. Outrivo never sends automatically.</p>
       {focused&&<Link className="ws-link" href="/outreach" onClick={()=>{setFocused(false);api<{outreach:Draft[]}>("outreach").then(d=>setDrafts(d.outreach)).catch(e=>setError(e.message));}}>← All outreach drafts</Link>}
       {info && <Notice>{info}</Notice>}
       {error && <Notice error>{error}</Notice>}
@@ -147,12 +153,13 @@ function Outreach() {
                 Lead
                 <select
                   required
-                  disabled={!!edit}
+                  disabled={!!edit || !leads}
                   value={lead}
                   onChange={(e) => setLead(e.target.value)}
                 >
-                  <option value="">Select a lead</option>
-                  {leads.map((l) => (
+                  <option value="">{leads?"Select a lead":"Loading leads…"}</option>
+                  {edit&&<option value={lead}>{drafts?.find(d=>d.id===edit)?.name||"Selected lead"}</option>}
+                  {(leads||[]).filter(l=>!edit||String(l.id)!==lead).map((l) => (
                     <option key={l.id} value={l.id}>
                       {display(l)}
                     </option>
@@ -191,7 +198,7 @@ function Outreach() {
                 onChange={(e) => setBody(e.target.value)}
               />
             </label>
-            <button className="ws-button ws-primary" disabled={busy}>
+            <button className="ws-button ws-primary" disabled={busy || (!edit && !leads)}>
               {busy ? "Saving…" : "Save draft"}
             </button>
           </form>
@@ -324,8 +331,8 @@ function Outreach() {
 }
 export default function Page() {
   return (
-    <Workspace>
+    <>
       <Outreach />
-    </Workspace>
+    </>
   );
 }
