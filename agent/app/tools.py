@@ -145,8 +145,8 @@ def _match_demo_leads(query: str, limit: int) -> list[dict]:
 @safe_tool
 def search_leads(query: str, limit: int = 3, *, config: RunnableConfig) -> dict:
     """Find prospects for the user's target market, e.g. 'dental clinic Lahore' or 'solar installers'.
-    Use industry and/or city words. Saves the leads to the user's pipeline (stage 'new') and
-    returns each with a personalisation note. Returns at most 5 leads."""
+    Use industry and city words. Public results are previews only. Never assign IDs or claim
+    they were saved. The user must select results and press Add to pipeline. Maximum 5."""
     user_id, _ = _context(config)
     limit = max(1, min(int(limit), MAX_SEARCH_LIMIT))
     if user_id.startswith("acct_"):
@@ -156,9 +156,9 @@ def search_leads(query: str, limit: int = 3, *, config: RunnableConfig) -> dict:
             return {"count": 0, "leads": [], "hint": "Specify a city and business category. Supported cities: " + ", ".join(discovery.CITIES) + ". Categories: " + ", ".join(v[0] for v in discovery.CATEGORIES.values())}
         try:
             matches = discovery.search_public(city, category)[:limit]
-            saved = [discovery.save_lead(user_id, lead) for lead in matches]
-            return {"count": len(saved), "leads": saved, "source": discovery.ATTRIBUTION,
-                    "note": "Public map listings only. Verify accuracy and contact permission; missing contact fields are unknown."}
+            return {"count": len(matches), "leads": matches, "source": discovery.ATTRIBUTION,
+                    "city": city, "category": category, "preview_only": True,
+                    "note": "Search only. Nothing added. The user can select listings in chat."}
         except discovery.DiscoveryError as exc:
             raise ToolError(str(exc))
     matches = _match_demo_leads(query, limit)

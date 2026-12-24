@@ -136,6 +136,10 @@ def run_chat(user_id: str, thread_id: str, message: str, request_id: str | None 
         "tool_calls": collector.tool_calls,
         "tokens": {"in": collector.tokens_in, "out": collector.tokens_out},
     }
+    if not error and result.get("messages"):
+        last = result["messages"][-1]
+        if isinstance(last, AIMessage) and last.response_metadata.get("lead_previews"):
+            response["lead_previews"] = last.response_metadata["lead_previews"]
     if error:
         response["error"] = error
     return response

@@ -112,6 +112,8 @@ def parse_query(query):
     q = query.casefold()
     city = next((c for c in CITIES if re.search(r"\b" + re.escape(c.casefold()) + r"\b", q)), None)
     category = next((key for key, (_, _, aliases) in CATEGORIES.items() if any(a in q for a in aliases)), None)
+    if not category and re.search(r"\bit\b", q):
+        category = "software"
     return city, category
 
 

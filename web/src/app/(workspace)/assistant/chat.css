@@ -66,3 +66,16 @@
  .ask-foot{padding:7px 12px max(10px,env(safe-area-inset-bottom))}.ask .ask-compose textarea{font-size:16px}
  .ask-hint{justify-content:center}.ask-prompts button{font-size:12px;padding:10px}.ask-recent{max-width:80vw}
 }
+.lead-preview{background:#fff;border:1px solid #e3dbce;padding:17px 20px;border-radius:16px;margin-top:10px}
+.lead-preview h3{font-size:17px;font-weight:750;letter-spacing:-.03em}
+.lead-preview p{font-size:14px;margin:4px 0 12px}
+.lead-preview small{display:block;font-size:12px;color:#5c6475}
+.lead-preview a{font-size:12px;font-weight:700;color:#345079;text-decoration:underline;text-underline-offset:3px}
+.lead-choice,.lead-controls,.lead-choice label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.lead-choice{border-top:1px solid #ebe4d9;padding:12px 0}
+.lead-choice label{flex:1;min-width:150px;flex-wrap:nowrap;cursor:pointer}
+.lead-choice input{height:18px;width:18px;flex-shrink:0}
+.lead-choice strong{font-size:14px;font-weight:750}
+.lead-controls{margin:6px 0 14px;gap:10px 16px}
+.lead-preview [role=alert]{color:#a5392e}
+@media(max-width:520px){.lead-preview{padding:13px}.lead-controls .ws-button{width:100%}.lead-choice label{min-width:0}.lead-choice span{min-width:0}}

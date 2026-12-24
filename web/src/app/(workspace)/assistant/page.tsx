@@ -1,4 +1,5 @@
 "use client";
+import { LeadPreview, type Preview } from "@/components/lead-preview";
 import { ChatReply } from "@/components/chat-reply";
 import "./chat.css";
 import Link from "next/link";
@@ -10,7 +11,7 @@ import {
   useAccount,
 } from "@/components/workspace";
 import { api, type Thread, type Turn } from "@/lib/api";
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string; previews?: Preview[] };
 const suggestions = [
   ["users","Find leads","Find 3 dental clinics in Lahore"],
   ["chart","Review pipeline","Show my sales pipeline"],
@@ -49,13 +50,13 @@ function Chat() {
       const tid = existing || "thread_" + crypto.randomUUID();
       setId(tid);
       if (existing) {
-        api<{ turns: Turn[] }>("threads/" + encodeURIComponent(tid))
+        api<{ turns: (Turn & {lead_previews?:Preview[]})[] }>("threads/" + encodeURIComponent(tid))
           .then((d) => {
             if (active)
               setMessages(
                 d.turns.flatMap((t) => [
                   { role: "user" as const, content: t.message },
-                  { role: "assistant" as const, content: t.reply },
+                  { role: "assistant" as const, content: t.reply, previews:t.lead_previews },
                 ]),
               );
           })
@@ -107,13 +108,13 @@ function Chat() {
     setInput("");
     setMessages((prev) => [...prev, { role: "user", content: message }]);
     try {
-      const d = await api<{ reply: string; error?: string; blocked?: string }>(
+      const d = await api<{ reply: string; lead_previews?:Preview[]; error?: string; blocked?: string }>(
         "chat",
         "POST",
         { user_id: user.id, thread_id: id, message },
       );
       if (d.error) throw new Error(d.reply || "The agent could not respond.");
-      setMessages((prev) => [...prev, { role: "assistant", content: d.reply }]);
+      setMessages((prev) => [...prev, { role: "assistant", content: d.reply, previews:d.lead_previews }]);
       if (!d.blocked) {
         history.replaceState(
           null,
@@ -160,7 +161,7 @@ function Chat() {
             <div key={i} className="ask-user"><span className="sr-only">You</span>{m.content}</div>:
             <article key={i} className="ask-answer">
               <div className="ask-author"><WorkIcon name="spark"/>Outrivo</div>
-              <ChatReply text={m.content}/>
+              {m.previews?.length?m.previews.map((group,n)=><LeadPreview key={n} group={group}/>):<ChatReply text={m.content}/>}
             </article>)}
           {busy&&<div className="ask-thinking" role="status"><WorkIcon name="spark"/>Outrivo is working<i/><i/><i/></div>}
         </div>

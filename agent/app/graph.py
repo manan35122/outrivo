@@ -108,6 +108,27 @@ def build_graph(main_llm, classifier_llm, extractor_llm, checkpointer=None):
 
     # ---- agent -------------------------------------------------------------
     def agent_node(state: State, config) -> dict:
+        # Render only this tool batch. Never let a generated reply claim a search saved records.
+        previews = []
+        for item in reversed(state["messages"]):
+            if not isinstance(item, ToolMessage):
+                break
+            if item.name != "search_leads":
+                continue
+            result = json.loads(text_of(item))
+            if result.get("preview_only") and result.get("leads"):
+                rows = [{key: safety.redact(lead.get(key) or "")[0]
+                         for key in ("name", "email", "phone", "website", "source_ref")}
+                        for lead in result["leads"]]
+                previews.append({"city": result["city"], "category": result["category"], "leads": rows})
+        if previews:
+            previews.reverse()
+            lines = ["Here are the public listings I found. This search didn’t add anything to your pipeline."]
+            for group in previews:
+                for lead in group["leads"]:
+                    lines.append(" · ".join(filter(None, [lead["name"], group["city"], lead["email"], lead["phone"]])))
+            lines.append("Which leads would you like to add? Select them and click Add to pipeline. Verify public details before outreach.")
+            return {"messages": [AIMessage(content="\n\n".join(lines), response_metadata={"lead_previews": previews})]}
         try:
             memories = load_memories(_user_id(config))
         except Exception:
@@ -128,7 +149,13 @@ def build_graph(main_llm, classifier_llm, extractor_llm, checkpointer=None):
     # ---- tools -------------------------------------------------------------
     def tools_node(state: State, config) -> dict:
         results = []
-        for call in state["messages"][-1].tool_calls:
+        calls = state["messages"][-1].tool_calls
+        preview_batch = _user_id(config).startswith("acct_") and any(c["name"] == "search_leads" for c in calls)
+        for call in calls:
+            if preview_batch and call["name"] not in ("search_leads", "get_pipeline"):
+                results.append(ToolMessage(content='{"error":"Review search results first."}',
+                                           tool_call_id=call["id"], name=call["name"], status="error"))
+                continue
             tool = TOOLS_BY_NAME.get(call["name"])
             try:
                 if tool is None:

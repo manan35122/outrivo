@@ -1,4 +1,5 @@
 """Authenticated CRM, outreach, conversation history and business settings."""
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Literal
@@ -65,17 +66,28 @@ def thread(thread_id: str, uid: str = Depends(user_id)):
         if not row:
             raise HTTPException(404,"Conversation not found.")
         turns = conn.execute("SELECT id,message,reply,created_at FROM workspace_turns WHERE user_id=%s AND thread_id=%s ORDER BY id DESC LIMIT 200",(uid,thread_id)).fetchall()
+    for turn in turns:
+        if turn["reply"].startswith(PREVIEW_PREFIX):
+            payload = json.loads(turn["reply"][len(PREVIEW_PREFIX):])
+            turn["reply"] = payload["reply"]
+            turn["lead_previews"] = payload["lead_previews"]
     return {"thread": row, "turns": list(reversed(turns))}
 
 
-def record_turn(uid, tid, message, reply):
+# Versioned envelope in the existing text column keeps old conversations readable.
+PREVIEW_PREFIX = "\x1eoutrivo-preview-v1:"
+
+def record_turn(uid, tid, message, reply, previews=None):
+    reply = safety.redact(reply)[0].replace("\x1e", "")
+    if previews:
+        reply = PREVIEW_PREFIX + json.dumps({"reply": reply, "lead_previews": previews})
     message = safety.redact(message)[0]
     if safety.looks_like_injection(message):
         message = safety.REMOVED_MESSAGE
     with get_pool().connection() as conn, conn.transaction():
         conn.execute("""INSERT INTO workspace_threads(user_id,thread_id,title) VALUES (%s,%s,%s)
             ON CONFLICT (user_id,thread_id) DO UPDATE SET updated_at=now()""",(uid,tid,message[:80]))
-        conn.execute("INSERT INTO workspace_turns(user_id,thread_id,message,reply) VALUES (%s,%s,%s,%s)",(uid,tid,message,safety.redact(reply)[0]))
+        conn.execute("INSERT INTO workspace_turns(user_id,thread_id,message,reply) VALUES (%s,%s,%s,%s)",(uid,tid,message,reply))
 
 
 @router.get("/outreach")

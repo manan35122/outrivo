@@ -130,7 +130,7 @@ def chat(req: ChatRequest, request: Request, uid: str = Depends(get_user_id)) ->
     if result.get("error"):
         request.state.operation_failed = True
     if not result.get("error"):
-        workspace.record_turn(uid, req.thread_id, message, result["reply"])
+        workspace.record_turn(uid, req.thread_id, message, result["reply"], result.get("lead_previews"))
     return result
 
 
