@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import styles from "./coral-glow.module.css";
 
 export default function CoralGlow() {
   const ref = useRef<HTMLSpanElement>(null);
@@ -64,5 +63,5 @@ export default function CoralGlow() {
       enabled.removeEventListener("change", hide);
     };
   }, []);
-  return <span aria-hidden="true" ref={ref} className={styles.glow} />;
+  return <span aria-hidden="true" ref={ref} className="lp-coral-glow" />;
 }
