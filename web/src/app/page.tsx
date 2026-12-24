@@ -31,28 +31,21 @@ export default function Home() {
           <CoralGlow />
           <div className="lp-hero-content">
             <p className="lp-kicker"><span className="lp-kicker-dot" /> AI-powered sales workspace</p>
-            <h1>Find prospects.<br />Start <span>conversations.</span></h1>
-            <p className="lp-hero-description">Discover businesses, organize your leads and write thoughtful outreach. From first search to first conversation, in one workspace.</p>
+            <h1>Find leads.<br />Start real<br /><span>conversations.</span></h1>
+            <p className="lp-hero-description">Find local businesses, draft a personal introduction, and keep track of who to follow up with.</p>
             <div className="lp-hero-actions">
-              <LandingAccountLink href="/signup" className="lp-button lp-button-accent">Create your workspace <Arrow /></LandingAccountLink>
-              <a href="#product" className="lp-button lp-button-ghost">Explore the product <span aria-hidden="true">↓</span></a>
+              <LandingAccountLink href="/signup" className="lp-button lp-button-accent">Get started free <Arrow /></LandingAccountLink>
+              <a href="#product" className="lp-button lp-button-ghost">See how it works <span aria-hidden="true">↓</span></a>
             </div>
-            <p className="lp-hero-note">Free to start, with no payment setup required.</p>
+            <p className="lp-hero-note">No credit card required.</p>
           </div>
           <ProductScene />
         </section>
 
-        <div className="lp-workflow-strip" aria-label="Outrivo workflow">
-          <span>Discover prospects</span><span className="lp-strip-arrow" aria-hidden="true">→</span>
-          <span>Build your pipeline</span><span className="lp-strip-arrow" aria-hidden="true">→</span>
-          <span>Draft outreach</span><span className="lp-strip-arrow" aria-hidden="true">→</span>
-          <span>Follow up</span>
-        </div>
-
         <section id="product" className="lp-section lp-product">
           <div className="lp-section-heading">
-            <h2>Everything between a lead<br className="lp-desktop-break" /> and a conversation.</h2>
-            <p>Less scattered research and spreadsheet work. More time to build meaningful relationships.</p>
+            <h2>From first search<br className="lp-desktop-break" /> to follow-up.</h2>
+            <p>Keep contact details, drafts, and next steps together for each lead.</p>
           </div>
           <div className="lp-product-grid">
             <article className="lp-feature lp-feature-discover">

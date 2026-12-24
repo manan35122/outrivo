@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import JumpMenu from "./jump-menu";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, selectedTeam, chooseTeam, isSharedPage, type TeamSummary, type User } from "@/lib/api";
@@ -184,6 +185,7 @@ export function Workspace({ children }: { children: ReactNode }) {
       <main className="ws-main">
         <header className="ws-top">
           <div className="ws-breadcrumb"><button className="ws-mobile-menu" aria-label="Open navigation" aria-expanded={drawer} onClick={()=>setDrawer(!drawer)}><WorkIcon name="menu"/></button><span className="ws-crumb-root">Workspace <span className="ws-muted">/</span></span><strong>{links.find(n=>n[0]===path||path.startsWith(n[0]+"/"))?.[1]||"Account setup"}</strong></div>
+          {user&&<JumpMenu links={links}/>}
           <span className="ws-context-label">{shared&&activeTeam?activeTeam.name:"Personal"}</span>
           <Link href={shared&&activeTeam?"/today":"/assistant"} className="ws-button ws-top-action"><WorkIcon name={shared&&activeTeam?"calendar":"spark"}/>{shared&&activeTeam?"Today’s tasks":"Ask Outrivo"}</Link>
         </header>

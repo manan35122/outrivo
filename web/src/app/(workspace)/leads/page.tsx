@@ -605,15 +605,15 @@ function Leads() {
         <div className="crm-head">
           <div><h2>Sales pipeline</h2><p className="ws-muted">{visible?.length ?? 0} matching · {total} total leads</p></div>
           <div className="crm-switch" aria-label="Lead view">
-            <button aria-pressed={view==="pipeline"} onClick={()=>setView("pipeline")}>▥ Board</button>
-            <button aria-pressed={view==="table"} onClick={()=>setView("table")}>☰ Table</button>
+            <button aria-pressed={view==="pipeline"} onClick={()=>setView("pipeline")}>Board</button>
+            <button aria-pressed={view==="table"} onClick={()=>setView("table")}>List</button>
           </div>
         </div>
         <div className="crm-filters">
           <input aria-label="Search leads" placeholder="Search leads…" value={query} onChange={e=>setQuery(e.target.value)}/>
           <select aria-label="Stage" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All stages</option>{STAGES.map(s=><option key={s}>{s}</option>)}</select>
-          <details className="crm-more-filters"><summary className="ws-button">More filters{[industry,locationFilter,source,minScore,due].filter(Boolean).length>0?" · "+[industry,locationFilter,source,minScore,due].filter(Boolean).length:""} <span aria-hidden="true">⌄</span></summary><div className="crm-extra-fields">
-          {([["Industry",industry,setIndustry,"industry"],["Location",locationFilter,setLocationFilter,"city"],["Source",source,setSource,"source"]] as const).map(([label,value,set,key])=><select key={key} aria-label={label} value={value} onChange={e=>set(e.target.value)}><option value="">All {label.toLowerCase()}s</option>{[...new Set((leads||[]).map(l=>l[key]||(key==="source"?"manual":"")).filter(Boolean))].sort().map(v=><option key={v} value={v!}>{v}</option>)}</select>)}
+          <details className="crm-more-filters" onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus();}}} onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}}><summary className="ws-button">More filters{[industry,locationFilter,source,minScore,due].filter(Boolean).length>0?" · "+[industry,locationFilter,source,minScore,due].filter(Boolean).length:""} <span aria-hidden="true">⌄</span></summary><div className="crm-extra-fields">
+          {([["Industry",industry,setIndustry,"industry"],["Location",locationFilter,setLocationFilter,"city"],["Source",source,setSource,"source"]] as const).map(([label,value,set,key])=><select key={key} aria-label={label} value={value} onChange={e=>set(e.target.value)}><option value="">{label==="Industry"?"All industries":"All "+label.toLowerCase()+"s"}</option>{[...new Set((leads||[]).map(l=>l[key]||(key==="source"?"manual":"")).filter(Boolean))].sort().map(v=><option key={v} value={v!}>{v}</option>)}</select>)}
           <select aria-label="Minimum fit score" value={minScore} onChange={e=>setMinScore(e.target.value)}><option value="">Any fit score</option><option value="40">40+ fit</option><option value="60">60+ fit</option><option value="80">80+ fit</option></select>
           <select aria-label="Follow-up filter" value={due} onChange={e=>setDue(e.target.value)}><option value="">Any follow-up</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="upcoming">Upcoming</option><option value="none">Not scheduled</option></select>
           <button className="ws-button ws-small" onClick={()=>{setQuery("");setFilter("all");setIndustry("");setLocationFilter("");setSource("");setMinScore("");setDue("");}}>Reset</button></div></details>

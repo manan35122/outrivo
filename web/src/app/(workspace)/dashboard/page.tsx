@@ -20,7 +20,7 @@ export default function Dashboard(){
     : data.drafts>0 ? {title:"Turn drafts into conversations.", description:"Review your saved messages and decide who to contact next.", href:"/outreach", action:"Review drafts"}
     : {title:"Make today count.", description:"Review follow-ups, open campaign tasks and keep your pipeline moving.", href:"/today", action:"Plan my day"};
   return <>
-    <PageHeading title={team?team.name:"Welcome, "+user.name.split(" ")[0]} subtitle="Here’s what’s happening in your sales workspace." action={<Link className="ws-button ws-primary" href="/leads?discover=1"><WorkIcon name="users"/> Find leads</Link>}/>
+    <PageHeading title={team?team.name:"Welcome, "+user.name.split(" ")[0]} subtitle={team?"Shared pipeline":undefined} action={<Link className="ws-button ws-primary" href="/leads?discover=1"><WorkIcon name="users"/> Find leads</Link>}/>
     {((!team&&!user.onboarding_complete)||!user.email_verified)&&<div className="dashboard-setup"><span>{!team&&!user.onboarding_complete?"Finish setting up your workspace.":"Keep your account secure."}</span>{!team&&!user.onboarding_complete&&<Link href="/onboarding" className="ws-link">Complete profile →</Link>}{!user.email_verified&&<Link href="/settings" className="ws-link">Verify email →</Link>}</div>}
     {error?<Notice error>{error}</Notice>:!data?<Loading/>:<>
       <section className="ws-card dashboard-summary" aria-label="Pipeline summary">
@@ -33,7 +33,7 @@ export default function Dashboard(){
         </section>
         <section className="ws-card dashboard-next">
           <div><small className="text-xs font-semibold">Next step</small><h2 className="mt-4">{next.title}</h2><p>{next.description}</p></div>
-          <div className="ws-row-actions"><Link className="ws-button ws-primary" href={next.href}>{next.action} →</Link><Link className="ws-link" href="/today">Today’s tasks ↗</Link></div>
+          <div className="ws-row-actions"><Link className="ws-button ws-primary" href={next.href}>{next.action} →</Link>{next.href!=="/today"&&<Link className="ws-link" href="/today">Today’s tasks ↗</Link>}</div>
         </section>
       </div>
       <section className="ws-card dashboard-recent">

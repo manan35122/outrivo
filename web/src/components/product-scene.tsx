@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type PointerEvent } from "react";
+import { useState } from "react";
+import Sculpture from "./sculpture";
 
 const views = [
   { id: "pipeline", label: "Pipeline" },
@@ -66,69 +67,25 @@ export function DemoOutreach() {
 }
 
 export default function ProductScene() {
-  const [view, setView] = useState<View>("pipeline");
-  const scene = useRef<HTMLDivElement>(null);
-
-  function tilt(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== "mouse" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const el = scene.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--rx", (4 - (event.clientY - rect.top) / rect.height * 8).toFixed(2) + "deg");
-    el.style.setProperty("--ry", (-5 + (event.clientX - rect.left) / rect.width * 10).toFixed(2) + "deg");
-  }
-  function resetTilt() {
-    scene.current?.style.setProperty("--rx", "0deg");
-    scene.current?.style.setProperty("--ry", "0deg");
-  }
-  return (
-    <div className="product-demo">
-      <div className="scene-area" ref={scene} onPointerMove={tilt} onPointerLeave={resetTilt}>
-        <div className="scene-grid" aria-hidden="true" />
-        <div className="scene-orbit orbit-one" aria-hidden="true" />
-        <div className="scene-orbit orbit-two" aria-hidden="true" />
-        <div className="scene-assembly">
-          <div className="scene-underlay" aria-hidden="true" />
-          <div className="scene-window">
-            <div className="scene-window-top">
-              <div className="scene-brand"><span className="brand-mark mini" aria-hidden="true" /> outrivo<span>.</span></div>
-              <div className="scene-window-right"><span className="scene-status" /><span>Sample workspace</span><span className="scene-avatar">A</span></div>
-            </div>
-            <div className="scene-window-content">
-              <aside className="scene-sidebar" aria-hidden="true">
-                <span className="scene-nav-caption">Workspace</span>
-                <span className={view === "pipeline" ? "current" : ""}>▦ Overview</span>
-                <span className={view === "assistant" ? "current" : ""}>✦ Assistant</span>
-                <span>◎ Leads</span>
-                <span className={view === "outreach" ? "current" : ""}>↗ Outreach</span>
-                <span>◷ History</span>
-                <span className="scene-sidebar-bottom">⚙ Settings</span>
-              </aside>
-              <div className="scene-screen">
-                <div className="scene-heading">
-                  <div><small>Workspace</small><h3>{view === "pipeline" ? "Your pipeline" : view === "assistant" ? "AI assistant" : "Outreach"}</h3></div>
-                  <span className="scene-action">{view === "pipeline" ? "+ Add lead" : view === "assistant" ? "+ New chat" : "+ New draft"}</span>
-                </div>
-                <div className="scene-panel" key={view}>
-                  {view === "pipeline" ? <DemoPipeline /> : view === "assistant" ? <DemoAssistant /> : <DemoOutreach />}
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="scene-float">
-            <span className="scene-float-icon">↗</span>
-            <div><small>{view === "pipeline" ? "Next step" : view === "assistant" ? "Find opportunities" : "You’re in control"}</small><strong>{view === "pipeline" ? "Prepare outreach" : view === "assistant" ? "Save matching leads" : "Review your draft"}</strong></div>
-          </div>
+  const [view,setView]=useState<View>("pipeline");
+  const [paused,setPaused]=useState(false);
+  return <div className="orbit-demo">
+    <div className="orbit-stage">
+      <Sculpture step={views.findIndex(item=>item.id===view)} paused={paused}/>
+      <button className="orbit-pause" type="button" aria-label={paused?"Play animation":"Pause animation"} onClick={()=>setPaused(!paused)}>
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><path d={paused?"M6 3L17 10 6 17Z":"M5 4h3v12H5zM12 4h3v12h-3z"}/></svg>
+      </button>
+      <div className="orbit-card" aria-live="polite">
+        <div key={view} className="orbit-copy">
+          <div className="orbit-head"><span className="orbit-initial">N</span><div><strong>Northstar Dental</strong><small>Lahore · Sample lead</small></div></div>
+          {view==="pipeline"?<div className="orbit-row"><span>New lead</span><i/>Contacted<i/>Meeting</div>:
+           view==="assistant"?<p>Ask about their online booking process before suggesting a redesign.</p>:
+           <p>Hi Northstar team, how do patients book appointments on your website today?</p>}
         </div>
-      </div>
-      <div className="scene-controls">
-        <div className="scene-tabs" role="group" aria-label="Product preview">
-          {views.map((item) => (
-            <button type="button" key={item.id} className={view === item.id ? "active" : ""} aria-pressed={view === item.id} onClick={() => setView(item.id)}>{item.label}</button>
-          ))}
-        </div>
-        <small>Interactive preview · sample data</small>
       </div>
     </div>
-  );
+    <div className="scene-tabs" role="group" aria-label="Preview the sales workflow">
+      {views.map(item=><button type="button" key={item.id} className={view===item.id?"active":""} aria-pressed={view===item.id} onClick={()=>setView(item.id)}>{item.label}</button>)}
+    </div>
+  </div>;
 }
