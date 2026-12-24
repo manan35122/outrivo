@@ -1,23 +1,24 @@
 "use client";
+import { ChatReply } from "@/components/chat-reply";
+import "./chat.css";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useLayoutEffect, useEffect, useRef, useState, type FormEvent } from "react";
+
 import {
-  PageHeading,
+  WorkIcon,
   Notice,
   useAccount,
 } from "@/components/workspace";
 import { api, type Thread, type Turn } from "@/lib/api";
 type Message = { role: "user" | "assistant"; content: string };
 const suggestions = [
-  "Find 3 dental clinics in Lahore",
-  "I run a digital marketing agency targeting local businesses.",
-  "Show my sales pipeline",
-  "Draft an outreach email for my latest lead",
-];
+  ["users","Find leads","Find 3 dental clinics in Lahore"],
+  ["chart","Review pipeline","Show my sales pipeline"],
+  ["mail","Draft an email","Draft an outreach email for my latest lead"],
+] as const;
 function Chat() {
   const user = useAccount();
-  const router = useRouter();
+
   const [id, setId] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -26,6 +27,15 @@ function Chat() {
   const [error, setError] = useState("");
   const [threadList, setThreadList] = useState<Thread[]>([]);
   const ref = useRef<HTMLDivElement>(null);
+  const inputRef=useRef<HTMLTextAreaElement>(null);
+  const follow=useRef(true);
+  const [away,setAway]=useState(false);
+  function latest(){
+    const log=ref.current;
+    follow.current=true;
+    if(log)log.scrollTop=log.scrollHeight;
+    setAway(false);
+  }
   function refresh() {
     api<{ threads: Thread[] }>("threads")
       .then((d) => setThreadList(d.threads))
@@ -58,21 +68,40 @@ function Chat() {
       active = false;
     };
   }, []);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, busy]);
+  useLayoutEffect(()=>{
+    const box=inputRef.current;
+    const log=ref.current;
+    if(box){
+      box.style.height="auto";
+      box.style.height=Math.min(box.scrollHeight,132)+"px";
+    }
+    if(log&&follow.current)log.scrollTop=log.scrollHeight;
+  },[messages,busy,input,ready]);
+  useEffect(()=>{
+    const log=ref.current;
+    if(!log)return;
+    const observer=new ResizeObserver(()=>{
+      if(follow.current)log.scrollTop=log.scrollHeight;
+    });
+    observer.observe(log);
+    return ()=>observer.disconnect();
+  },[]);
   function newChat() {
-    if (busy) return;
+    if (busy || !ready) return;
+    latest();
+    inputRef.current?.focus({preventScroll:true});
     setId("thread_" + crypto.randomUUID());
     setMessages([]);
     setError("");
     setInput("");
-    router.replace("/assistant");
+    window.history.replaceState(null,"","/assistant");
   }
   async function send(e: FormEvent) {
     e.preventDefault();
     const message = input.trim();
     if (!message || busy || !ready) return;
+    latest();
+    inputRef.current?.focus({preventScroll:true});
     setBusy(true);
     setError("");
     setInput("");
@@ -95,125 +124,66 @@ function Chat() {
       }
     } catch (e) {
       setMessages((prev) => prev.slice(0, -1));
-      setInput(message);
+      setInput(draft=>draft?message+"\n"+draft:message);
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
   return (
-    <>
-      <PageHeading
-        title="AI Assistant"
-        subtitle="Research leads, create drafts, and manage your pipeline with conversation."
-        action={
-          <button
-            className="ws-button ws-primary"
-            onClick={newChat}
-            disabled={busy}
-          >
-            ＋ New chat
-          </button>
-        }
-      />
-      <div className="ws-chat-layout">
-        <section className="ws-card ws-chat">
-          <div className="ws-chat-head">
-            <span className="ws-stat-icon">✦</span>
-            <div>
-              <strong>Outrivo</strong>
-              <small>AI sales assistant · manual sending</small>
+    <section className="ask" aria-label="Ask Outrivo">
+      <header className="ask-bar">
+        <span className="brand-mark" aria-hidden="true"/>
+        <h1>Ask Outrivo</h1>
+        <Link href="/history" className="ask-history" aria-label="Chat history"><WorkIcon name="history"/><span>History</span></Link>
+        <button className="ws-button ws-primary" onClick={newChat} disabled={busy||!ready}>+ New chat</button>
+      </header>
+      <div className="ask-view">
+        <div className="ask-log" ref={ref} role="log" aria-label="Conversation" tabIndex={0} onScroll={e=>{
+          const log=e.currentTarget;
+          follow.current=log.scrollHeight-log.scrollTop-log.clientHeight<48;
+          setAway(!follow.current);
+        }}>
+          {!ready?<p className="ask-loading">Loading conversation…</p>:!messages.length&&(
+            <div className="ask-welcome">
+              <div className="ask-star"><WorkIcon name="spark"/></div>
+              <h2>What’s your next move?</h2>
+              <p>Start with a lead, a city, or a message you want to write.</p>
+              <div className="ask-prompts">{suggestions.map(([icon,title,prompt])=>
+                <button key={title} onClick={()=>{setInput(prompt);inputRef.current?.focus({preventScroll:true});}}><WorkIcon name={icon}/>{title}</button>)}</div>
+              {!!threadList.length&&<div className="ask-recent"><h3>Pick up where you left off</h3>
+                {threadList.slice(0,3).map(t=><a key={t.thread_id} href={"/assistant?thread="+encodeURIComponent(t.thread_id)}><span>{t.title}</span> ↗</a>)}
+              </div>}
             </div>
-            <Link className="ws-link" href="/history">
-              History
-            </Link>
-          </div>
-          <div className="ws-chat-messages">
-            {!messages.length && (
-              <div className="ws-chat-welcome">
-                <span className="ws-big-icon">✦</span>
-                <h2>What would you like to work on?</h2>
-                <p>
-                  Find public business listings, organize your CRM, or prepare a
-                  personalized message.
-                </p>
-                <div className="ws-suggestions">
-                  {suggestions.map((s) => (
-                    <button key={s} onClick={() => setInput(s)}>
-                      {s} ↗
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {messages.map((m, i) => (
-              <div className={"ws-message " + m.role} key={i}>
-                <div className="ws-message-label">
-                  {m.role === "user" ? "You" : "✦ Outrivo"}
-                </div>
-                <div className="ws-message-body">{m.content}</div>
-              </div>
-            ))}
-            {busy && (
-              <div className="ws-message assistant">
-                <span className="ws-muted">Outrivo is working…</span>
-              </div>
-            )}
-            <div ref={ref} />
-          </div>
-          <form className="ws-compose" onSubmit={send}>
-            {error && <Notice error>{error}</Notice>}
-            <textarea
-              aria-label="Message"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              maxLength={2000}
-              placeholder="Ask Outrivo…"
-              rows={3}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
-            />
-            <div>
-              <small>
-                AI can make mistakes. Verify business details before outreach.
-              </small>
-              <button
-                className="ws-button ws-primary"
-                disabled={busy || !ready || !input.trim()}
-              >
-                Send ↑
-              </button>
-            </div>
-          </form>
-        </section>
-        <aside className="ws-card ws-thread-side">
-          <h3>Recent conversations</h3>
-          {threadList.length ? (
-            threadList.slice(0, 8).map((t) => (
-              <a
-                key={t.thread_id}
-                className="ws-thread-link"
-                href={"/assistant?thread=" + encodeURIComponent(t.thread_id)}
-              >
-                {t.title}
-              </a>
-            ))
-          ) : (
-            <p className="ws-muted">Your chats will appear here.</p>
           )}
-        </aside>
+          {messages.map((m,i)=>m.role==="user"?
+            <div key={i} className="ask-user"><span className="sr-only">You</span>{m.content}</div>:
+            <article key={i} className="ask-answer">
+              <div className="ask-author"><WorkIcon name="spark"/>Outrivo</div>
+              <ChatReply text={m.content}/>
+            </article>)}
+          {busy&&<div className="ask-thinking" role="status"><WorkIcon name="spark"/>Outrivo is working<i/><i/><i/></div>}
+        </div>
+        {away&&<button className="ask-latest" onClick={latest}>↓ Latest messages</button>}
       </div>
-    </>
+      <footer className="ask-foot">
+        {error&&<Notice error>{error}</Notice>}
+        <form className="ask-compose" onSubmit={send}>
+          <textarea ref={inputRef} aria-label="Message" value={input} onChange={e=>setInput(e.target.value)} maxLength={2000} rows={1}
+            placeholder="Ask about a lead or draft a message…"
+            onKeyDown={e=>{
+              if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){
+                e.preventDefault();
+                if(!e.repeat)e.currentTarget.form?.requestSubmit();
+              }
+            }}/>
+          <button type="submit" aria-label="Send message" disabled={busy||!ready||!input.trim()}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+          </button>
+        </form>
+        <div className="ask-hint"><span>Verify contact details before outreach.</span><span>{input.length>1700?input.length+"/2000":"Enter to send · Shift + Enter for a new line"}</span></div>
+      </footer>
+    </section>
   );
 }
-export default function Page() {
-  return (
-    <>
-      <Chat />
-    </>
-  );
-}
+export default function Page(){return <Chat/>;}
