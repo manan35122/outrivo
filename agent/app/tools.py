@@ -149,7 +149,7 @@ def search_leads(query: str, limit: int = 3, *, config: RunnableConfig) -> dict:
     they were saved. The user must select results and press Add to pipeline. Maximum 5."""
     user_id, _ = _context(config)
     limit = max(1, min(int(limit), MAX_SEARCH_LIMIT))
-    if user_id.startswith("acct_"):
+    if user_id.startswith(("acct_", "team_")):
         from . import discovery
         city, category = discovery.parse_query(query)
         if not city or not category:
@@ -196,7 +196,7 @@ def draft_outreach(
     """Save a personalised outreach message as a DRAFT for one lead. This does NOT send anything.
     Write the subject and body yourself, using the lead's details and note and what you know about
     the user's business, then call this to save it. channel: email, whatsapp or linkedin.
-    Drafting again for the same lead and channel replaces the earlier draft."""
+    In signed-in workspaces this creates a new draft. Never use it to edit an existing one."""
     user_id, _ = _context(config)
     channel = (channel or "").lower().strip()
     if channel not in CHANNELS:
@@ -220,10 +220,12 @@ def draft_outreach(
         with conn.transaction():
             from . import crm
             crm.lock_account(conn,user_id)
-            conn.execute(
-                "DELETE FROM outreach WHERE user_id = %s AND lead_id = %s AND channel = %s AND status = 'draft' AND campaign_task_id IS NULL",
-                (user_id, lead_id, channel),
-            )
+            # Legacy demo redrafts replace the demo copy. Customer drafts are independent.
+            if not user_id.startswith(("acct_", "team_")):
+                conn.execute(
+                    "DELETE FROM outreach WHERE user_id = %s AND lead_id = %s AND channel = %s AND status = 'draft' AND campaign_task_id IS NULL",
+                    (user_id, lead_id, channel),
+                )
             row = conn.execute(
                 """
                 INSERT INTO outreach (user_id, lead_id, channel, subject, body)
@@ -270,10 +272,35 @@ def update_pipeline(lead_id: int, stage: str, *, config: RunnableConfig) -> dict
 
 @tool
 @safe_tool
-def get_pipeline(stage: str | None = None, *, config: RunnableConfig) -> dict:
+def get_pipeline(stage: str | None = None, section: str = "leads", query: str = "",
+                 draft_id: int | None = None, *, config: RunnableConfig) -> dict:
     """Show the user's pipeline: lead counts per stage and the most recent leads, with the ids of
-    their unsent drafts (draft_ids) and how many messages were sent. Optionally filter by stage."""
+    their unsent drafts (draft_ids) and sent count. section: leads (filter by stage or company query),
+    drafts (live Outreach subject/body by draft_id or company/person/subject query),
+    campaigns (goals, status and pending tasks), or tasks (upcoming campaign steps)."""
     user_id, _ = _context(config)
+    if section == "drafts" or draft_id is not None:
+        from .draft_context import lookup, choices
+        rows = lookup(user_id, query, draft_id)
+        return {"drafts":rows if len(rows)<2 else choices(rows), "more":len(rows)>6}
+    if section in ("campaigns", "tasks"):
+        with get_pool().connection() as conn:
+            if section == "campaigns":
+                rows = conn.execute("""SELECT c.id,c.name,c.goal,c.status,
+                    count(DISTINCT m.id) AS members,count(t.id) FILTER(WHERE t.status='pending') AS pending
+                    FROM campaigns c LEFT JOIN campaign_members m ON c.id=m.campaign_id
+                    LEFT JOIN campaign_tasks t ON t.member_id=m.id
+                    WHERE c.user_id=%s AND strpos(lower(c.name),lower(%s))>0
+                    GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 12""",(user_id,query)).fetchall()
+            else:
+                rows = conn.execute("""SELECT c.name AS campaign,l.company,l.name,l.id AS lead_id,
+                    t.due_on::text AS due_on,s.position FROM campaign_tasks t
+                    JOIN campaign_members m ON m.id=t.member_id JOIN campaigns c ON c.id=m.campaign_id
+                    JOIN campaign_steps s ON s.id=t.step_id AND s.campaign_id=c.id
+                    JOIN leads l ON l.id=m.lead_id AND l.user_id=c.user_id
+                    WHERE c.user_id=%s AND c.status='active' AND m.status='active' AND t.status='pending'
+                    AND l.stage IN ('new','contacted') ORDER BY t.due_on,t.id LIMIT 15""",(user_id,)).fetchall()
+        return {section:rows}
     stage = (stage or "").lower().strip() or None
     if stage and stage not in STAGES:
         raise ToolError(f"Stage must be one of: {', '.join(STAGES)}.")
@@ -283,7 +310,8 @@ def get_pipeline(stage: str | None = None, *, config: RunnableConfig) -> dict:
         ).fetchall()
         leads = conn.execute(
             """
-            SELECT l.id, l.company, l.name, l.city, l.stage,
+            SELECT l.id, l.company, l.name, l.city, l.stage, l.industry, l.follow_up_on::text AS follow_up_on,
+                   left(l.notes,240) AS notes,
                    ARRAY(SELECT o.id FROM outreach o
                          WHERE o.lead_id = l.id AND o.user_id = l.user_id AND o.status = 'draft'
                          ORDER BY o.id) AS draft_ids,
@@ -291,10 +319,11 @@ def get_pipeline(stage: str | None = None, *, config: RunnableConfig) -> dict:
                     WHERE o.lead_id = l.id AND o.user_id = l.user_id AND o.status = 'sent') AS sent
             FROM leads l
             WHERE l.user_id = %s AND (%s::text IS NULL OR l.stage = %s)
+              AND strpos(lower(concat_ws(' ',l.name,l.company)),lower(%s))>0
             ORDER BY l.updated_at DESC, l.id DESC
             LIMIT %s
             """,
-            (user_id, stage, stage, MAX_PIPELINE_ROWS),
+            (user_id, stage, stage, query, MAX_PIPELINE_ROWS),
         ).fetchall()
     by_stage = {s: 0 for s in STAGES}
     by_stage.update({r["stage"]: r["n"] for r in counts})
@@ -317,7 +346,7 @@ def send_outreach(outreach_ids: list[int], *, config: RunnableConfig) -> dict:
         raise ToolError("No messages selected.")
     if len(ids) > MAX_SEND_BATCH:
         raise ToolError(f"Send at most {MAX_SEND_BATCH} messages at a time.")
-    if user_id.startswith("acct_"):
+    if user_id.startswith(("acct_", "team_")):
         return {"status": "manual_required", "sent": False, "message": "Outrivo never sends automatically. Review the drafts in Outreach, open your own mail/message app, and only mark sent after actually sending."}
     if SEND_MODE != "simulate":
         raise ToolError("Real sending is not configured yet.")

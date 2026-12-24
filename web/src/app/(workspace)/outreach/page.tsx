@@ -18,6 +18,7 @@ function Outreach() {
   const [focused,setFocused]=useState(false);
   const [show, setShow] = useState(false);
   const [edit, setEdit] = useState<number | null>(null);
+  const [version,setVersion]=useState<string>();
   const [lead, setLead] = useState("");
   const [channel, setChannel] = useState("email");
   const [subject, setSubject] = useState("");
@@ -60,6 +61,7 @@ function Outreach() {
   },[show,edit,leads]);
   function start(d?: Draft) {
     setEdit(d?.id || null);
+    setVersion(d?.version);
     setLead(d ? String(d.lead_id) : "");
     setChannel(d?.channel || "email");
     setSubject(d?.subject || "");
@@ -75,7 +77,7 @@ function Outreach() {
       await api(
         edit ? "outreach/" + edit : "outreach",
         edit ? "PATCH" : "POST",
-        { subject, body, ...(!edit ? { lead_id: Number(lead), channel } : {}) },
+        { subject, body, version, ...(!edit ? { lead_id: Number(lead), channel } : {}) },
       );
       setShow(false);
       setInfo("Draft saved. Nothing was sent.");
@@ -270,6 +272,7 @@ function Outreach() {
                       >
                         Edit
                       </button>
+                      <Link className="ws-button ws-small" href={"/assistant?draft="+d.id}>✦ Improve with AI</Link>
                       {d.channel === "email" &&
                         email &&
                         d.source !== "demo" && d.campaign_sendable !== false && (

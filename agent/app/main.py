@@ -120,17 +120,19 @@ async def health_head():
 
 
 @app.post("/chat")
-def chat(req: ChatRequest, request: Request, uid: str = Depends(get_user_id)) -> dict:
+def chat(req: ChatRequest, request: Request, uid: str = Depends(get_user_id), scope: str = Depends(auth.workspace_id)) -> dict:
     if req.user_id != uid:
         raise HTTPException(403, "Account mismatch.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", req.thread_id):
-        raise HTTPException(422, "Invalid conversation ID.")
+    tid = workspace.thread_name(uid,scope,req.thread_id)
     message = safety.redact(req.message)[0]
-    result = chat_service.run_chat(uid, req.thread_id, message, request.state.request_id)
-    if result.get("error"):
-        request.state.operation_failed = True
-    if not result.get("error"):
-        workspace.record_turn(uid, req.thread_id, message, result["reply"], result.get("lead_previews"))
+    with workspace.thread_lock(uid,tid):
+        options = {"scope":scope} if scope != uid else {}
+        result = chat_service.run_chat(uid, tid, message, request.state.request_id, **options)
+        if result.get("error"):
+            request.state.operation_failed = True
+        else:
+            workspace.record_turn(uid, tid, message, result["reply"], result.get("lead_previews"),
+                                  result.get("revision"),result.get("draft_ref"))
     return result
 
 

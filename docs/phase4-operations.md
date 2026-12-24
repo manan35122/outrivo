@@ -7,7 +7,7 @@ Apply `agent/migrations/006_teams_support_monitoring.sql` before deploying the n
 - Verify the account email, open Teams, create a team, enter a business profile, then invite a verified email. The invitee signs into Outrivo and accepts in Teams. Invitations expire after seven days and can be revoked. No invitation email is automatically transmitted.
 - The owner manages data and membership; members can edit shared CRM records, campaigns and drafts. Owner removal/leave is blocked, and members may leave.
 - Team scope is supplied explicitly with a request header. The API checks authenticated membership before returning or modifying team records. New teams start empty; personal leads, chats, memory, and usage remain separate. Team CRM, campaign templates, manual outreach and Today’s due lists are shared.
-- Personal AI assistant, AI lead assessment, and AI planning stay personal to protect user context and quotas. Team CRM uses the shared business profile and rule-based fit. Switch back to Personal for individual AI features.
+- Ask Outrivo uses the selected workspace. Team chats stay private to the account and use the shared business profile without updating personal memories. Usage is charged to the requesting account. AI lead assessment and planning remain personal features.
 - Team selection is tab-local. Changing scope resets the workspace screen. Owners can create five teams, and a team can hold up to 25 members and pending invitations.
 
 ## Admin and support

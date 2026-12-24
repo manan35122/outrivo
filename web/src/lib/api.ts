@@ -40,6 +40,7 @@ export type Turn = {
   created_at: string;
 };
 export type Draft = {
+  version?: string;
   id: number;
   lead_id: number;
   name: string;
@@ -76,10 +77,10 @@ export function chooseTeam(id: string) {
   window.dispatchEvent(new Event("outrivo:scope-changed"));
 }
 export function isSharedPage(path: string) {
-  return /^\/(dashboard|today|leads|campaigns|outreach)(?:\/|$)/.test(path);
+  return /^\/(dashboard|today|leads|campaigns|outreach|assistant|history)(?:\/|$)/.test(path);
 }
 function sharedApi(path: string) {
-  return /^(dashboard|daily-plan|leads|campaigns|campaign-templates|campaign-tasks|outreach|discovery)(?:[/?]|$)/.test(path);
+  return /^(chat|threads|dashboard|daily-plan|leads|campaigns|campaign-templates|campaign-tasks|outreach|discovery)(?:[/?]|$)/.test(path);
 }
 export class ApiError extends Error {
   constructor(

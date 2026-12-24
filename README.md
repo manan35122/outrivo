@@ -6,7 +6,8 @@
 [Open Outrivo](https://outrivo.vercel.app/). The web app uses account-backed workspaces with Argon2id passwords, expiring opaque sessions, and a same-origin Next.js API proxy. The API derives every workspace identity from an authenticated session; old unauthenticated user IDs cannot access data. Existing anonymous records are retained but are not automatically claimed by accounts.
 
 - **Overview** shows real CRM counts, draft totals, recently updated leads, and pipeline stages.
-- **Assistant / History** save conversations per account and reopen them across browsers.
+- **Assistant / History** keep chats private per account and workspace. Delete a chat from its header or History to remove its transcript and LangGraph checkpoints. Business profile, usage totals, leads and drafts stay intact.
+- **Draft review** reads saved Outreach content by company, contact, subject or draft ID. Use Improve with AI or type “Netsol draft is too vague”. Apply a suggestion explicitly. An outdated suggestion cannot overwrite a newer edit.
 - **Leads** supports manual CRUD, stage updates, CSV import/export, and small on-demand OpenStreetMap searches in supported Pakistani cities through the free dresel.systems Asia Overpass endpoint. Public map listings are not verified; missing contact details remain missing. The public service is best-effort and may rate-limit or be unavailable. Data attribution: [OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright).
 - **Outreach** creates/edits/deletes drafts; opens an email app or copies text. You must actually send a message yourself before marking it sent. No automated transmission.
 - **Settings** edit/delete business memories, change the password, connect Google, verify account email, and sign out. Guided onboarding saves the business profile in the assistant’s existing per-account memory. Google and transactional email are feature-gated until their server-side credentials are supplied. See [Phase 1 setup](docs/phase1-accounts.md). MFA is not configured.
@@ -100,9 +101,9 @@ Per turn the agent can use at most **8 tool calls** (the demo needs 4: one searc
 | Tool | What it does | Risk |
 |---|---|---|
 | `search_leads(query, limit)` | Finds prospects by industry and/or city, saves them as `new` leads (max 5) | none |
-| `draft_outreach(lead_id, subject, body, channel)` | Saves a message the agent wrote as a **draft**. Redrafting replaces the old draft | none |
+| `draft_outreach(lead_id, subject, body, channel)` | Saves a message the agent wrote as a **draft**. Signed-in accounts keep existing drafts | none |
 | `update_pipeline(lead_id, stage)` | Moves a lead to a stage | low |
-| `get_pipeline(stage?)` | Counts per stage plus recent leads, with their draft ids | none |
+| `get_pipeline(stage?, section?, query?, draft_id?)` | Pipeline counts, named leads, follow-ups, drafts, campaigns or pending tasks | none |
 | `send_outreach(outreach_ids)` | Sends drafts after confirmation (max 10) | **risky** |
 
 How the tools stay safe:

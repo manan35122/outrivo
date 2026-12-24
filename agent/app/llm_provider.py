@@ -145,6 +145,11 @@ def _validate_reply(reply, role):
         verdict = text.upper()
         if verdict not in {"ON", "OFF"} or reply.tool_calls:
             raise ValueError("Invalid topic verdict")
+    elif role == "revision":
+        from .draft_context import parse_revision
+        if reply.tool_calls:
+            raise ValueError("Unexpected action during a draft review")
+        parse_revision(text)
     elif role == "extractor":
         if reply.tool_calls:
             raise ValueError("Unexpected tool call from memory extractor")

@@ -34,7 +34,7 @@ export function LeadPreview({group}:{group:Preview}) {
   }
   return <section className="lead-preview" aria-label={"Search results in "+group.city}>
     <h3>{group.leads.length} {group.leads.length===1?"match":"matches"} in {group.city}</h3>
-    {!!pending.length&&!dismissed&&<p>Which leads would you like to add to your personal pipeline?</p>}
+    {!!pending.length&&!dismissed&&<p>Which leads would you like to add to this workspace’s pipeline?</p>}
     {group.leads.map(l=>{
       const done=saved.includes(l.source_ref);
       return <div className="lead-choice" key={l.source_ref}>

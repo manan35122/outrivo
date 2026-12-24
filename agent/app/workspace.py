@@ -1,5 +1,8 @@
 """Authenticated CRM, outreach, conversation history and business settings."""
 import json
+import re
+import threading
+from contextlib import contextmanager
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from typing import Literal
@@ -52,15 +55,60 @@ def dashboard(user=Depends(current_user), uid: str = Depends(workspace_id)):
             "daily_usage": daily_usage, "recent": recent, "models": models}
 
 
+def thread_name(uid, scope, tid):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", tid):
+        raise HTTPException(422, "Invalid conversation ID.")
+    return tid if uid == scope else f"{scope}:{tid}"
+
+
+_locks = {}
+_lock_guard = threading.Lock()
+
+
+@contextmanager
+def thread_lock(uid, tid):
+    # The API runs one threaded worker. Never hold a database connection across inference.
+    key = (uid,tid)
+    with _lock_guard:
+        if key in _locks:
+            raise HTTPException(409,"This chat is busy. Please try again shortly.")
+        _locks[key] = True
+    try:
+        yield
+    finally:
+        with _lock_guard:
+            _locks.pop(key, None)
+
+
 @router.get("/threads")
-def threads(uid: str = Depends(user_id)):
+def threads(uid: str = Depends(user_id), scope: str = Depends(workspace_id)):
+    prefix = "" if scope == uid else scope + ":"
     with get_pool().connection() as conn:
-        rows = conn.execute("SELECT thread_id,title,updated_at FROM workspace_threads WHERE user_id=%s ORDER BY updated_at DESC LIMIT 100",(uid,)).fetchall()
+        rows = conn.execute("""SELECT substr(thread_id,%s) AS thread_id,title,updated_at
+            FROM workspace_threads WHERE user_id=%s AND
+            CASE WHEN %s::text='' THEN strpos(thread_id,':')=0 ELSE starts_with(thread_id,%s) END
+            ORDER BY updated_at DESC LIMIT 100""",(len(prefix)+1,uid,prefix,prefix)).fetchall()
     return {"threads": rows}
 
 
+@router.delete("/threads/{thread_id}")
+def delete_thread(thread_id: str, uid: str = Depends(user_id), scope: str = Depends(workspace_id)):
+    from .chat_service import thread_key
+    from langgraph.checkpoint.postgres import PostgresSaver
+    tid = thread_name(uid,scope,thread_id)
+    with thread_lock(uid,tid), get_pool().connection() as conn, conn.transaction():
+        row = conn.execute("DELETE FROM workspace_threads WHERE user_id=%s AND thread_id=%s RETURNING thread_id",
+                           (uid,tid)).fetchone()
+        if not row:
+            raise HTTPException(404,"Conversation not found.")
+        PostgresSaver(conn).delete_thread(thread_key(uid,tid))
+    return {"ok": True}
+
+
 @router.get("/threads/{thread_id}")
-def thread(thread_id: str, uid: str = Depends(user_id)):
+def thread(thread_id: str, uid: str = Depends(user_id), scope: str = Depends(workspace_id)):
+    public_id = thread_id
+    thread_id = thread_name(uid,scope,thread_id)
     with get_pool().connection() as conn:
         row = conn.execute("SELECT thread_id,title,updated_at FROM workspace_threads WHERE user_id=%s AND thread_id=%s",(uid,thread_id)).fetchone()
         if not row:
@@ -70,17 +118,21 @@ def thread(thread_id: str, uid: str = Depends(user_id)):
         if turn["reply"].startswith(PREVIEW_PREFIX):
             payload = json.loads(turn["reply"][len(PREVIEW_PREFIX):])
             turn["reply"] = payload["reply"]
-            turn["lead_previews"] = payload["lead_previews"]
+            for key in ("lead_previews","draft_ref","revision"):
+                if key in payload:
+                    turn[key] = payload[key]
+    row["thread_id"] = public_id
     return {"thread": row, "turns": list(reversed(turns))}
 
 
 # Versioned envelope in the existing text column keeps old conversations readable.
 PREVIEW_PREFIX = "\x1eoutrivo-preview-v1:"
 
-def record_turn(uid, tid, message, reply, previews=None):
+def record_turn(uid, tid, message, reply, previews=None, revision=None, draft_ref=None):
     reply = safety.redact(reply)[0].replace("\x1e", "")
-    if previews:
-        reply = PREVIEW_PREFIX + json.dumps({"reply": reply, "lead_previews": previews})
+    if previews or revision or draft_ref:
+        payload = {"reply":reply,"lead_previews":previews,"revision":revision,"draft_ref":draft_ref}
+        reply = PREVIEW_PREFIX + json.dumps({k:v for k,v in payload.items() if v is not None})
     message = safety.redact(message)[0]
     if safety.looks_like_injection(message):
         message = safety.REMOVED_MESSAGE
@@ -93,7 +145,7 @@ def record_turn(uid, tid, message, reply, previews=None):
 @router.get("/outreach")
 def outreach_list(draft_id: int | None = Query(default=None,ge=1),uid: str = Depends(workspace_id)):
     with get_pool().connection() as conn:
-        rows=conn.execute("""SELECT o.id,o.lead_id,o.channel,o.subject,o.body,o.status,o.sent_manually,o.created_at,o.sent_at,
+        rows=conn.execute("""SELECT o.xmin::text AS version,o.id,o.lead_id,o.channel,o.subject,o.body,o.status,o.sent_manually,o.created_at,o.sent_at,
             l.name,l.company,l.email,l.phone,l.source,o.campaign_task_id,c.id AS campaign_id,c.name AS campaign_name,
             CASE WHEN o.campaign_task_id IS NULL THEN true ELSE
               t.status='pending' AND m.status='active' AND c.status='active' AND l.stage IN ('new','contacted') END AS campaign_sendable
@@ -125,6 +177,7 @@ def create_draft(data: Draft, uid: str=Depends(workspace_id)):
 
 
 class DraftUpdate(BaseModel):
+    version: str | None = Field(default=None,max_length=32)
     subject: str = Field(default="",max_length=150)
     body: str = Field(min_length=1,max_length=1500)
 
@@ -135,9 +188,9 @@ def update_draft(oid:int,data:DraftUpdate,uid:str=Depends(workspace_id)):
         raise HTTPException(422,"Enter a message.")
     with get_pool().connection() as conn:
         row=conn.execute("""UPDATE outreach SET subject=%s,body=%s WHERE id=%s AND user_id=%s AND status='draft'
-            AND (channel<>'email' OR length(trim(%s))>0) RETURNING id""",
-            (data.subject.strip(),data.body.strip(),oid,uid,data.subject)).fetchone()
-    if not row: raise HTTPException(409,"Draft not editable or email subject missing.")
+            AND (channel<>'email' OR length(trim(%s))>0) AND (%s::text IS NULL OR xmin::text=%s) RETURNING id""",
+            (data.subject.strip(),data.body.strip(),oid,uid,data.subject,data.version,data.version)).fetchone()
+    if not row: raise HTTPException(409,"Draft changed or no longer editable. Reopen Outreach to check the latest version and subject.")
     return row
 
 

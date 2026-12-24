@@ -24,7 +24,8 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
-from . import safety
+from . import safety, draft_context, crm
+from .db import get_pool
 from .config import MAX_TOOL_CALLS_PER_TURN
 from .history import text_of, trim_history
 from .memory import clean_excerpt, grounded_facts, load_memories, save_facts
@@ -130,10 +131,19 @@ def build_graph(main_llm, classifier_llm, extractor_llm, checkpointer=None):
             lines.append("Which leads would you like to add? Select them and click Add to pipeline. Verify public details before outreach.")
             return {"messages": [AIMessage(content="\n\n".join(lines), response_metadata={"lead_previews": previews})]}
         try:
-            memories = load_memories(_user_id(config))
+            uid = _user_id(config)
+            if uid.startswith("team_"):
+                with get_pool().connection() as conn:
+                    memories = crm.load_profile(conn, uid)
+            else:
+                memories = load_memories(uid)
         except Exception:
             log.exception("could not load memories; continuing without them")
             memories = {}
+        if isinstance(state["messages"][-1], HumanMessage) and uid.startswith(("acct_", "team_")):
+            review = draft_context.review(state["messages"], uid, main_llm, config, memories)
+            if review is not None:
+                return {"messages":[review]}
         history, digest = trim_history(state["messages"])
         system = SystemMessage(build_system_prompt(memories, digest))
 
@@ -150,7 +160,7 @@ def build_graph(main_llm, classifier_llm, extractor_llm, checkpointer=None):
     def tools_node(state: State, config) -> dict:
         results = []
         calls = state["messages"][-1].tool_calls
-        preview_batch = _user_id(config).startswith("acct_") and any(c["name"] == "search_leads" for c in calls)
+        preview_batch = _user_id(config).startswith(("acct_", "team_")) and any(c["name"] == "search_leads" for c in calls)
         for call in calls:
             if preview_batch and call["name"] not in ("search_leads", "get_pipeline"):
                 results.append(ToolMessage(content='{"error":"Review search results first."}',
@@ -175,6 +185,9 @@ def build_graph(main_llm, classifier_llm, extractor_llm, checkpointer=None):
 
     # ---- memory ------------------------------------------------------------
     def memory_node(state: State, config) -> dict:
+        last = state["messages"][-1]
+        if _user_id(config).startswith("team_") or last.response_metadata.get("draft_ref"):
+            return {}
         try:
             text = next((text_of(m) for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
             # Do not turn questions or one-off task constraints into profile updates.

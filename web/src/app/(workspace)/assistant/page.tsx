@@ -1,4 +1,5 @@
 "use client";
+import { DeleteChat } from "@/components/delete-chat";
 import { LeadPreview, type Preview } from "@/components/lead-preview";
 import { ChatReply } from "@/components/chat-reply";
 import "./chat.css";
@@ -11,7 +12,28 @@ import {
   useAccount,
 } from "@/components/workspace";
 import { api, type Thread, type Turn } from "@/lib/api";
-type Message = { role: "user" | "assistant"; content: string; previews?: Preview[] };
+type Revision={id:number;subject:string;body:string;version:string};
+type Extra={lead_previews?:Preview[];revision?:Revision;draft_ref?:number};
+function DraftActions({id,revision}:{id:number;revision?:Revision}){
+  const [state,setState]=useState<"idle"|"busy"|"saved">("idle");
+  const [error,setError]=useState("");
+  async function apply(){
+    if(!revision||state!=="idle")return;
+    setState("busy");setError("");
+    try{
+      const {body,subject,version}=revision;
+      await api("outreach/"+id,"PATCH",{body,subject,version});
+      setState("saved");
+    }catch(e){setError((e as Error).message);setState("idle");}
+  }
+  return <div className="revision-actions">
+    {revision&&(state==="saved"?<strong role="status">Saved in Outreach. Nothing sent.</strong>:
+      <button className="ws-button ws-primary ws-small" disabled={state==="busy"} onClick={apply}>{state==="busy"?"Saving…":"Apply to draft #"+id}</button>)}
+    <Link className="ws-link" href={"/outreach?draft="+id}>View in Outreach ↗</Link>
+    {error&&<span role="alert">{error}</span>}
+  </div>;
+}
+type Message = Extra & { role: "user" | "assistant"; content: string; previews?: Preview[] };
 const suggestions = [
   ["users","Find leads","Find 3 dental clinics in Lahore"],
   ["chart","Review pipeline","Show my sales pipeline"],
@@ -37,30 +59,42 @@ function Chat() {
     if(log)log.scrollTop=log.scrollHeight;
     setAway(false);
   }
+  const listRequest=useRef(0);
   function refresh() {
+    const request=++listRequest.current;
     api<{ threads: Thread[] }>("threads")
-      .then((d) => setThreadList(d.threads))
+      .then((d) => {if(request===listRequest.current)setThreadList(d.threads);})
       .catch(() => {});
   }
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      const existing = new URLSearchParams(location.search).get("thread");
+      setMessages([]);
+      setReady(false);
+      setError("");
+      setInput("");
+      const params = new URLSearchParams(location.search);
+      const existing = params.get("thread");
+      const draft = params.get("draft");
+      if(!existing && draft && /^\d+$/.test(draft)){
+        setInput("Improve draft #"+draft+". Make it more specific and give it a clear next step.");
+        inputRef.current?.focus({preventScroll:true});
+      }
       const tid = existing || "thread_" + crypto.randomUUID();
       setId(tid);
       if (existing) {
-        api<{ turns: (Turn & {lead_previews?:Preview[]})[] }>("threads/" + encodeURIComponent(tid))
+        api<{ turns: (Turn & Extra)[] }>("threads/" + encodeURIComponent(tid))
           .then((d) => {
             if (active)
               setMessages(
                 d.turns.flatMap((t) => [
                   { role: "user" as const, content: t.message },
-                  { role: "assistant" as const, content: t.reply, previews:t.lead_previews },
+                  { role: "assistant" as const, content: t.reply, previews:t.lead_previews,revision:t.revision,draft_ref:t.draft_ref },
                 ]),
               );
           })
-          .catch((e) => active && setError(e.message))
+          .catch((e) => {if(active){setError(e.message);setId("thread_"+crypto.randomUUID());window.history.replaceState(null,"","/assistant");}})
           .finally(() => active && setReady(true));
       } else setReady(true);
       refresh();
@@ -108,13 +142,13 @@ function Chat() {
     setInput("");
     setMessages((prev) => [...prev, { role: "user", content: message }]);
     try {
-      const d = await api<{ reply: string; lead_previews?:Preview[]; error?: string; blocked?: string }>(
+      const d = await api<Extra & { reply: string; error?: string; blocked?: string }>(
         "chat",
         "POST",
         { user_id: user.id, thread_id: id, message },
       );
       if (d.error) throw new Error(d.reply || "The agent could not respond.");
-      setMessages((prev) => [...prev, { role: "assistant", content: d.reply, previews:d.lead_previews }]);
+      setMessages((prev) => [...prev, { role: "assistant", content: d.reply, previews:d.lead_previews,revision:d.revision,draft_ref:d.draft_ref }]);
       if (!d.blocked) {
         history.replaceState(
           null,
@@ -136,6 +170,8 @@ function Chat() {
       <header className="ask-bar">
         <span className="brand-mark" aria-hidden="true"/>
         <h1>Ask Outrivo</h1>
+        {!!messages.length&&<DeleteChat id={id} title={messages[0].content} disabled={busy||!ready}
+          onDeleted={()=>{listRequest.current++;setThreadList(rows=>rows.filter(t=>t.thread_id!==id));newChat();}}/>}
         <Link href="/history" className="ask-history" aria-label="Chat history"><WorkIcon name="history"/><span>History</span></Link>
         <button className="ws-button ws-primary" onClick={newChat} disabled={busy||!ready}>+ New chat</button>
       </header>
@@ -162,6 +198,7 @@ function Chat() {
             <article key={i} className="ask-answer">
               <div className="ask-author"><WorkIcon name="spark"/>Outrivo</div>
               {m.previews?.length?m.previews.map((group,n)=><LeadPreview key={n} group={group}/>):<ChatReply text={m.content}/>}
+              {m.draft_ref&&<DraftActions id={m.draft_ref} revision={m.revision}/>}
             </article>)}
           {busy&&<div className="ask-thinking" role="status"><WorkIcon name="spark"/>Outrivo is working<i/><i/><i/></div>}
         </div>

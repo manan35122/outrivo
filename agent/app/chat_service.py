@@ -104,12 +104,12 @@ def _final_reply(result: dict) -> str:
     return EMPTY_REPLY
 
 
-def run_chat(user_id: str, thread_id: str, message: str, request_id: str | None = None) -> dict:
+def run_chat(user_id: str, thread_id: str, message: str, request_id: str | None = None, *, scope=None) -> dict:
     collector = RunCollector()
     config = {
         "configurable": {
             "thread_id": thread_key(user_id, thread_id),
-            "user_id": user_id,
+            "user_id": scope or user_id,
             "request_id": request_id,
         },
         "callbacks": [collector],
@@ -143,8 +143,10 @@ def run_chat(user_id: str, thread_id: str, message: str, request_id: str | None 
     }
     if not error and result.get("messages"):
         last = result["messages"][-1]
-        if isinstance(last, AIMessage) and last.response_metadata.get("lead_previews"):
-            response["lead_previews"] = last.response_metadata["lead_previews"]
+        if isinstance(last, AIMessage):
+            for key in ("lead_previews","revision","draft_ref"):
+                if last.response_metadata.get(key):
+                    response[key] = last.response_metadata[key]
     if error:
         response["error"] = error
     return response

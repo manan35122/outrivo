@@ -1,4 +1,5 @@
 "use client";
+import { DeleteChat } from "@/components/delete-chat";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
@@ -24,7 +25,7 @@ function History() {
     <>
       <PageHeading
         title="Conversation history"
-        subtitle="Pick up where you left off, on any device."
+        subtitle="Your private chats in this workspace."
         action={
           <Link href="/assistant" className="ws-button ws-primary">
             ＋ New chat
@@ -45,10 +46,10 @@ function History() {
           <Loading />
         ) : items.length ? (
           items.map((t) => (
+            <div className="chat-history-row" key={t.thread_id}>
             <Link
               href={"/assistant?thread=" + encodeURIComponent(t.thread_id)}
               className="ws-action"
-              key={t.thread_id}
             >
               <span>◷</span>
               <div>
@@ -57,6 +58,8 @@ function History() {
               </div>
               →
             </Link>
+            <DeleteChat id={t.thread_id} title={t.title} onDeleted={()=>setThreads(old=>old?.filter(row=>row.thread_id!==t.thread_id)??null)}/>
+            </div>
           ))
         ) : (
           <Empty
