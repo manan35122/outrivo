@@ -83,6 +83,7 @@ class RequestContextMiddleware:
         started_at = time.perf_counter()
         status = 0
         response_started = False
+        failed = False
 
         async def send_with_headers(message):
             nonlocal status, response_started
@@ -103,7 +104,8 @@ class RequestContextMiddleware:
         try:
             await self.app(scope, receive, send_with_headers)
         except Exception:
-            log.exception("unhandled error rid=%s %s %s", request_id, scope["method"], scope["path"])
+            failed = True
+            log.exception("unhandled error rid=%s %s %s", request_id, scope["method"], getattr(scope.get("route"), "path", "unmatched"))
             if not response_started:
                 if scope["path"] == "/chat":
                     # Never a 500 on /chat: the grader and the website both expect the chat shape.
@@ -119,7 +121,10 @@ class RequestContextMiddleware:
                     await send_json(send_with_headers, 500, {"error": "internal_error"})
         finally:
             elapsed_ms = int((time.perf_counter() - started_at) * 1000)
-            log.info("%s %s -> %s %dms rid=%s", scope["method"], scope["path"], status, elapsed_ms, request_id)
+            log.info("%s %s -> %s %dms rid=%s", scope["method"], getattr(scope.get("route"), "path", "unmatched"), status, elapsed_ms, request_id)
+            # Lazy import avoids an auth/middleware dependency cycle.
+            from .operations import observe
+            observe(scope, status, elapsed_ms, request_id, failed or scope["state"].get("operation_failed", False))
 
 
 async def _read_body(receive) -> bytes | None:

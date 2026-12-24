@@ -125,7 +125,7 @@ export default function Home() {
       <footer className="lp-footer">
         <Brand />
         <span>© 2026 Outrivo</span>
-        <nav aria-label="Footer links"><a href="#product">Product</a><a href="#workflow">Workflow</a><LandingAccountLink href="/login">Sign in</LandingAccountLink></nav>
+        <nav aria-label="Footer links"><a href="#product">Product</a><a href="#workflow">Workflow</a><a href="mailto:mananarshad351@gmail.com">Contact</a><LandingAccountLink href="/login">Sign in</LandingAccountLink></nav>
       </footer>
     </div></LandingSession>
   );

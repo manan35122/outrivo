@@ -89,6 +89,7 @@ def digest(token):
 
 def new_session(conn, user):
     token = secrets.token_urlsafe(32)
+    conn.execute("INSERT INTO data_scopes(id,account_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (user["id"],user["id"]))
     conn.execute("DELETE FROM app_sessions WHERE expires_at <= now()")
     conn.execute(
         "INSERT INTO app_sessions (token_hash, user_id, expires_at) VALUES (%s, %s, now() + interval '7 days')",
@@ -218,3 +219,21 @@ class AuthenticationMiddleware:
             return
         scope.setdefault("state", {}).update(authenticated_user=public_user(user), session_token=token)
         await self.app(scope, receive, send)
+
+
+def workspace_id(request: Request, user=Depends(current_user)):
+    """Use an explicit team scope only for CRM routes. Recheck membership on every request."""
+    scope = request.headers.get("x-outrivo-workspace", "")
+    if not scope or scope == "personal":
+        return user["id"]
+    if not re.fullmatch(r"team_[0-9a-f]{32}", scope):
+        raise HTTPException(400, "Invalid workspace.")
+    if not user["email_verified"]:
+        raise HTTPException(403, "Verify your email to access a team.")
+    with get_pool().connection() as conn:
+        if not conn.execute("SELECT 1 FROM team_members WHERE team_id=%s AND user_id=%s", (scope,user["id"])).fetchone():
+            raise HTTPException(403, "You no longer have access to this team. Switch to Personal.")
+    # No personal AI quota bypass or accidental sharing of private assistant context.
+    if request.method == "POST" and (request.url.path.endswith("/analyze") or request.url.path == "/daily-plan"):
+        raise HTTPException(403, "AI analysis and AI planning are personal-workspace features. Team task lists remain available.")
+    return scope

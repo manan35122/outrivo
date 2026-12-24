@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Workspace,
   PageHeading,
@@ -152,6 +153,7 @@ function UsagePage() {
       <PageHeading
         title="Usage"
         subtitle="Track your workspace’s AI activity, tokens and estimated cost."
+        action={account.is_admin?<Link href="/owner" className="ws-button ws-primary">Platform admin →</Link>:undefined}
       />
       {error ? (
         <Notice error>{error}</Notice>

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from psycopg.types.json import Jsonb
 
 from . import crm, llm_provider, usage, safety
-from .auth import user_id
+from .auth import workspace_id
 from .callbacks import RunCollector
 from .db import get_pool
 from .history import text_of
@@ -178,13 +178,13 @@ def campaign_stats(conn,uid,cid=None,today=None):
 
 
 @router.get("/campaign-templates")
-def templates(uid:str=Depends(user_id)):
+def templates(uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn:
         return {"templates":conn.execute("SELECT id,name,subject,body,updated_at FROM campaign_templates WHERE user_id=%s ORDER BY updated_at DESC,id DESC LIMIT 100",(uid,)).fetchall()}
 
 
 @router.post("/campaign-templates",status_code=201)
-def create_template(data:Template,uid:str=Depends(user_id)):
+def create_template(data:Template,uid:str=Depends(workspace_id)):
     validate_content(data.subject,data.body)
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
@@ -194,7 +194,7 @@ def create_template(data:Template,uid:str=Depends(user_id)):
 
 
 @router.put("/campaign-templates/{tid}")
-def edit_template(tid:int,data:Template,uid:str=Depends(user_id)):
+def edit_template(tid:int,data:Template,uid:str=Depends(workspace_id)):
     validate_content(data.subject,data.body)
     with get_pool().connection() as conn:
         row=conn.execute("UPDATE campaign_templates SET name=%s,subject=%s,body=%s,updated_at=now() WHERE id=%s AND user_id=%s RETURNING id",(nonblank(data.name,"template name"),data.subject.strip(),data.body.strip(),tid,uid)).fetchone()
@@ -203,7 +203,7 @@ def edit_template(tid:int,data:Template,uid:str=Depends(user_id)):
 
 
 @router.delete("/campaign-templates/{tid}")
-def delete_template(tid:int,uid:str=Depends(user_id)):
+def delete_template(tid:int,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn:
         if not conn.execute("DELETE FROM campaign_templates WHERE id=%s AND user_id=%s RETURNING id",(tid,uid)).fetchone():
             raise HTTPException(404,"Template not found.")
@@ -211,13 +211,13 @@ def delete_template(tid:int,uid:str=Depends(user_id)):
 
 
 @router.get("/campaigns")
-def list_campaigns(today:date|None=None,uid:str=Depends(user_id)):
+def list_campaigns(today:date|None=None,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn:
         return {"campaigns":campaign_stats(conn,uid,today=local_day(today))}
 
 
 @router.post("/campaigns",status_code=201)
-def create_campaign(data:CampaignCreate,uid:str=Depends(user_id)):
+def create_campaign(data:CampaignCreate,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
         if conn.execute("SELECT count(*) AS n FROM campaigns WHERE user_id=%s",(uid,)).fetchone()["n"]>=200:
@@ -228,7 +228,7 @@ def create_campaign(data:CampaignCreate,uid:str=Depends(user_id)):
 
 
 @router.patch("/campaigns/{cid}")
-def edit_campaign(cid:int,data:CampaignEdit,uid:str=Depends(user_id)):
+def edit_campaign(cid:int,data:CampaignEdit,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
         c=own_campaign(conn,uid,cid)
@@ -252,7 +252,7 @@ def edit_campaign(cid:int,data:CampaignEdit,uid:str=Depends(user_id)):
 
 
 @router.get("/campaigns/{cid}")
-def detail(cid:int,today:date|None=None,uid:str=Depends(user_id)):
+def detail(cid:int,today:date|None=None,uid:str=Depends(workspace_id)):
     day=local_day(today)
     with get_pool().connection() as conn:
         own_campaign(conn,uid,cid)
@@ -278,7 +278,7 @@ def detail(cid:int,today:date|None=None,uid:str=Depends(user_id)):
 
 
 @router.post("/campaigns/{cid}/enroll")
-def enroll(cid:int,data:Enroll,uid:str=Depends(user_id)):
+def enroll(cid:int,data:Enroll,uid:str=Depends(workspace_id)):
     day=schedule_day(data.start_on)
     ids=list(dict.fromkeys(data.lead_ids))
     with get_pool().connection() as conn,conn.transaction():
@@ -306,7 +306,7 @@ def enroll(cid:int,data:Enroll,uid:str=Depends(user_id)):
 
 
 @router.patch("/campaigns/{cid}/members/{mid}")
-def member_outcome(cid:int,mid:int,data:MemberUpdate,uid:str=Depends(user_id)):
+def member_outcome(cid:int,mid:int,data:MemberUpdate,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
         m=own_member(conn,uid,cid,mid)
@@ -342,7 +342,7 @@ def confirm_campaign_send(conn,uid,task_id,day):
 
 
 @router.post("/campaign-tasks/{tid}/draft")
-def draft_task(tid:int,uid:str=Depends(user_id)):
+def draft_task(tid:int,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
         task=own_task(conn,uid,tid)
@@ -352,7 +352,7 @@ def draft_task(tid:int,uid:str=Depends(user_id)):
             return {"draft_id":task["draft_id"],"created":False}
         profile=crm.load_profile(conn,uid)
         account=conn.execute("SELECT name FROM app_users WHERE id=%s",(uid,)).fetchone()
-        profile.setdefault("name",account["name"])
+        profile.setdefault("name",account["name"] if account else "Your team")
         subject=render_text(task["subject"],task,profile)
         body=render_text(task["body"],task,profile)
         if len(subject)>150 or len(body)>1500:
@@ -363,7 +363,7 @@ def draft_task(tid:int,uid:str=Depends(user_id)):
 
 
 @router.post("/campaign-tasks/{tid}/skip")
-def skip_task(tid:int,data:Day,uid:str=Depends(user_id)):
+def skip_task(tid:int,data:Day,uid:str=Depends(workspace_id)):
     day=local_day(data.today)
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
@@ -372,7 +372,7 @@ def skip_task(tid:int,data:Day,uid:str=Depends(user_id)):
 
 
 @router.patch("/campaign-tasks/{tid}")
-def reschedule(tid:int,data:DueDate,uid:str=Depends(user_id)):
+def reschedule(tid:int,data:DueDate,uid:str=Depends(workspace_id)):
     day=schedule_day(data.due_on)
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
@@ -400,7 +400,7 @@ def plan_items(conn,uid,day):
 
 
 @router.get("/daily-plan")
-def get_plan(today:date|None=None,uid:str=Depends(user_id)):
+def get_plan(today:date|None=None,uid:str=Depends(workspace_id)):
     day=local_day(today)
     with get_pool().connection() as conn:
         items=plan_items(conn,uid,day)
@@ -431,7 +431,7 @@ Return JSON {summary: short practical advice, order: array of supplied task keys
 
 
 @router.post("/daily-plan")
-def generate_plan(data:Day,uid:str=Depends(user_id)):
+def generate_plan(data:Day,uid:str=Depends(workspace_id)):
     day=local_day(data.today)
     if usage.check_budget(uid): raise HTTPException(429,"Daily AI limit reached. Your live task list is still available.")
     with get_pool().connection() as conn,conn.transaction():

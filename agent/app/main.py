@@ -15,7 +15,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
-from . import chat_service, auth, workspace, safety, accounts, crm, campaigns
+from . import chat_service, auth, workspace, safety, accounts, crm, campaigns, teams, operations
 from .db import get_pool
 from .middleware import ChatGuardMiddleware, RequestContextMiddleware
 
@@ -32,7 +32,12 @@ ID_PATTERN = re.compile(r"^[^\x00-\x1f\x7f]{1,128}$")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     threading.Thread(target=chat_service.warm_up, daemon=True).start()
-    yield
+    stop, monitor = operations.start_monitor()
+    try:
+        yield
+    finally:
+        stop.set()
+        monitor.join(timeout=3)
 
 
 app = FastAPI(title="Outrivo Agent API", lifespan=lifespan)
@@ -52,6 +57,8 @@ app.include_router(accounts.router)
 app.include_router(workspace.router)
 app.include_router(crm.router)
 app.include_router(campaigns.router)
+app.include_router(teams.router)
+app.include_router(operations.router)
 
 
 # ------------------------------------------------------------------
@@ -120,6 +127,8 @@ def chat(req: ChatRequest, request: Request, uid: str = Depends(get_user_id)) ->
         raise HTTPException(422, "Invalid conversation ID.")
     message = safety.redact(req.message)[0]
     result = chat_service.run_chat(uid, req.thread_id, message, request.state.request_id)
+    if result.get("error"):
+        request.state.operation_failed = True
     if not result.get("error"):
         workspace.record_turn(uid, req.thread_id, message, result["reply"])
     return result
@@ -131,7 +140,7 @@ def chat(req: ChatRequest, request: Request, uid: str = Depends(get_user_id)) ->
 
 @app.get("/leads")
 def list_leads(
-    user_id: str = Depends(get_user_id),
+    user_id: str = Depends(auth.workspace_id),
     stage: LeadStage | None = None,
     search: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=200, ge=1, le=200),
@@ -170,7 +179,7 @@ def list_leads(
 @app.post("/leads", status_code=201)
 def create_lead(
     lead: LeadCreate,
-    user_id: str = Depends(get_user_id),
+    user_id: str = Depends(auth.workspace_id),
 ):
     if not lead.name.strip():
         raise HTTPException(status_code=422, detail="Lead name cannot be empty.")
@@ -211,7 +220,7 @@ def create_lead(
 def update_lead(
     lead_id: int,
     updates: LeadUpdate,
-    user_id: str = Depends(get_user_id),
+    user_id: str = Depends(auth.workspace_id),
 ):
     changes = updates.model_dump(exclude_unset=True)
 
@@ -278,7 +287,7 @@ def update_lead(
 @app.delete("/leads/{lead_id}")
 def delete_lead(
     lead_id: int,
-    user_id: str = Depends(get_user_id),
+    user_id: str = Depends(auth.workspace_id),
 ):
     with get_pool().connection() as conn, conn.transaction():
         crm.lock_account(conn,user_id)

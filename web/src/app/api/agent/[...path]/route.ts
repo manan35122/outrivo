@@ -9,7 +9,7 @@ const COOKIE = "outrivo_session";
 export const maxDuration = 60;
 
 function allowed(path: string) {
-  return /^(?:auth\/(?:login|signup|me|logout|password|options|verification\/(?:request|complete)|reset\/(?:request|complete)|onboarding)|chat|dashboard|leads(?:\/\d+(?:\/(?:notes|analyze))?|\/(?:import|bulk))?|threads(?:\/[\w-]+)?|outreach(?:\/\d+(?:\/sent)?)?|memory(?:\/[a-z_]+)?|discovery(?:\/options|\/save)?|admin\/overview|campaigns(?:\/\d+(?:\/enroll|\/members\/\d+)?)?|campaign-templates(?:\/\d+)?|campaign-tasks\/\d+(?:\/(?:draft|skip))?|daily-plan)$/.test(
+  return /^(?:auth\/(?:login|signup|me|logout|password|options|verification\/(?:request|complete)|reset\/(?:request|complete)|onboarding)|chat|dashboard|leads(?:\/\d+(?:\/(?:notes|analyze))?|\/(?:import|bulk))?|threads(?:\/[\w-]+)?|outreach(?:\/\d+(?:\/sent)?)?|memory(?:\/[a-z_]+)?|discovery(?:\/options|\/save)?|admin\/(?:overview|control|support(?:\/\d+(?:\/replies)?)?)|teams(?:\/team_[a-f0-9]{32}(?:\/invites(?:\/\d+)?|\/members\/acct_[a-f0-9]{32})?|\/invitations\/\d+\/accept)?|support(?:\/\d+(?:\/replies)?)?|telemetry|campaigns(?:\/\d+(?:\/enroll|\/members\/\d+)?)?|campaign-templates(?:\/\d+)?|campaign-tasks\/\d+(?:\/(?:draft|skip))?|daily-plan)$/.test(
     path,
   );
 }
@@ -69,6 +69,7 @@ async function forward(
         headers: {
           "Content-Type": "application/json",
           ...(token && !publicAuth ? { Authorization: "Bearer " + token } : {}),
+          ...(request.headers.get("x-outrivo-workspace") ? {"X-Outrivo-Workspace":request.headers.get("x-outrivo-workspace")!} : {}),
         },
         ...(body !== undefined ? { body } : {}),
       },
@@ -78,7 +79,7 @@ async function forward(
     if (sessionAuth) delete data.token;
     const result = NextResponse.json(data, {
       status: response.status,
-      headers: { "Cache-Control": "no-store" },
+      headers: { "Cache-Control": "no-store", ...(response.headers.get("x-request-id") ? {"X-Request-ID":response.headers.get("x-request-id")!} : {}) },
     });
     if (sessionToken) {
       result.cookies.set(COOKIE, sessionToken, {

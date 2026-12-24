@@ -2,13 +2,14 @@
 import Link from "next/link";
 import {useParams} from "next/navigation";
 import {useEffect,useState,Suspense,type FormEvent} from "react";
-import {Workspace,PageHeading,Notice,Loading,Stage,Empty} from "@/components/workspace";
+import {Workspace,PageHeading,Notice,Loading,Stage,Empty,useActiveTeam} from "@/components/workspace";
 import {api,display,date,safeUrl,STAGES,type Lead,type Draft} from "@/lib/api";
 import {Fit,FollowUp} from "@/components/crm";
 type Detail = {lead:Lead;activity:{id:number;kind:string;detail:string;created_at:string}[];outreach:(Draft&{sent_at?:string|null})[]};
 const fields=["name","company","industry","city","email","phone","website","notes","stage","follow_up_on"] as const;
 type Form=Record<typeof fields[number],string>;
 function Profile({id}:{id:string}){
+  const team=useActiveTeam();
   const [data,setData]=useState<Detail|null>(null);
   const [form,setForm]=useState<Form|null>(null);
   const [error,setError]=useState("");
@@ -40,7 +41,7 @@ function Profile({id}:{id:string}){
         <dl className="crm-details">{([["Contact name",l.name],["Company",l.company],["Industry",l.industry],["Location",l.city],["Email",l.email],["Phone",l.phone]] as const).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value||"Not supplied"}</dd></div>)}<div><dt>Website</dt><dd>{safeUrl(l.website)?<a className="ws-link" href={safeUrl(l.website)!} target="_blank" rel="noreferrer">Open website ↗</a>:l.website||"Not supplied"}</dd></div><div><dt>Listing source</dt><dd>{safeUrl(l.source_ref)?<a className="ws-link" href={safeUrl(l.source_ref)!} target="_blank" rel="noreferrer">View original listing ↗</a>:"No linked listing"}</dd></div><div className="crm-wide"><dt>Profile notes</dt><dd className="crm-pre">{l.notes||"No notes yet."}</dd></div></dl>}
       </section>
       <section className="ws-card crm-analysis">
-        <div className="ws-card-heading"><h2>Lead intelligence</h2><button className="ws-button ws-primary ws-small" disabled={analyzing||editing||busy} onClick={analyze}>{analyzing?"Analyzing…":l.research?"Refresh analysis":"Analyze with AI"}</button></div>
+        <div className="ws-card-heading"><h2>Lead intelligence</h2>{!team&&<button className="ws-button ws-primary ws-small" disabled={analyzing||editing||busy} onClick={analyze}>{analyzing?"Analyzing…":l.research?"Refresh analysis":"Analyze with AI"}</button>}</div>
         <p className="ws-muted">Fit estimate based on saved listing details and your business profile, not a prediction of sales. No website crawl or contact verification.</p>
         {l.analysis_stale&&<p className="crm-due today">Details changed. Run analysis again.</p>}
         <div className="crm-score-display"><strong>{l.fit_score??"—"}<small> / 100</small></strong><div className="crm-score-track"><span style={{width:(l.fit_score||0)+"%"}}/></div><span>{l.score_kind==="ai"?"AI assessment":"Rules-based estimate"}</span></div>

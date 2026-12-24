@@ -5,7 +5,7 @@ from typing import Literal
 from datetime import date
 from psycopg.errors import UniqueViolation
 
-from .auth import user_id, current_user
+from .auth import user_id, current_user, workspace_id
 from .db import get_pool
 from . import crm, campaigns
 from . import memory, discovery, safety
@@ -15,8 +15,7 @@ STAGES = ("new", "contacted", "replied", "meeting", "won", "lost")
 
 
 @router.get("/dashboard")
-def dashboard(user=Depends(current_user)):
-    uid = user["id"]
+def dashboard(user=Depends(current_user), uid: str = Depends(workspace_id)):
     with get_pool().connection() as conn:
         stages = {s: 0 for s in STAGES}
         for row in conn.execute("SELECT stage,count(*) AS n FROM leads WHERE user_id=%s GROUP BY stage",(uid,)).fetchall():
@@ -44,7 +43,7 @@ def dashboard(user=Depends(current_user)):
         # Keep the empty legacy field for clients during a rolling deployment.
         # Model/provider names must never leave the backend for regular accounts.
         models = []
-        if user.get("is_admin"):
+        if user.get("is_admin") and uid == user["id"]:
             models = conn.execute("""SELECT m->>'provider' AS provider,m->>'model' AS model,count(*) AS calls
                 FROM usage_log CROSS JOIN LATERAL jsonb_array_elements(model_usage) m
                 WHERE user_id=%s AND m->>'status'='returned' GROUP BY 1,2 ORDER BY 3 DESC""",(uid,)).fetchall()
@@ -80,7 +79,7 @@ def record_turn(uid, tid, message, reply):
 
 
 @router.get("/outreach")
-def outreach_list(draft_id: int | None = Query(default=None,ge=1),uid: str = Depends(user_id)):
+def outreach_list(draft_id: int | None = Query(default=None,ge=1),uid: str = Depends(workspace_id)):
     with get_pool().connection() as conn:
         rows=conn.execute("""SELECT o.id,o.lead_id,o.channel,o.subject,o.body,o.status,o.sent_manually,o.created_at,o.sent_at,
             l.name,l.company,l.email,l.phone,l.source,o.campaign_task_id,c.id AS campaign_id,c.name AS campaign_name,
@@ -101,7 +100,7 @@ class Draft(BaseModel):
 
 
 @router.post("/outreach", status_code=201)
-def create_draft(data: Draft, uid: str=Depends(user_id)):
+def create_draft(data: Draft, uid: str=Depends(workspace_id)):
     if not data.body.strip() or (data.channel=="email" and not data.subject.strip()):
         raise HTTPException(422,"Enter a subject and message.")
     with get_pool().connection() as conn, conn.transaction():
@@ -119,7 +118,7 @@ class DraftUpdate(BaseModel):
 
 
 @router.patch("/outreach/{oid}")
-def update_draft(oid:int,data:DraftUpdate,uid:str=Depends(user_id)):
+def update_draft(oid:int,data:DraftUpdate,uid:str=Depends(workspace_id)):
     if not data.body.strip():
         raise HTTPException(422,"Enter a message.")
     with get_pool().connection() as conn:
@@ -131,7 +130,7 @@ def update_draft(oid:int,data:DraftUpdate,uid:str=Depends(user_id)):
 
 
 @router.delete("/outreach/{oid}")
-def delete_draft(oid:int,uid:str=Depends(user_id)):
+def delete_draft(oid:int,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn,conn.transaction():
         crm.lock_account(conn,uid)
         row=conn.execute("DELETE FROM outreach WHERE id=%s AND user_id=%s AND status='draft' RETURNING id",(oid,uid)).fetchone()
@@ -145,7 +144,7 @@ class SentConfirmation(BaseModel):
 
 
 @router.post("/outreach/{oid}/sent")
-def mark_sent(oid:int,data:SentConfirmation,uid:str=Depends(user_id)):
+def mark_sent(oid:int,data:SentConfirmation,uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn, conn.transaction():
         crm.lock_account(conn,uid)
         row=conn.execute("""UPDATE outreach SET status='sent',sent_manually=true,sent_at=now()
@@ -210,7 +209,7 @@ class ImportBatch(BaseModel):
 
 
 @router.post("/leads/import")
-def import_leads(data:ImportBatch,uid:str=Depends(user_id)):
+def import_leads(data:ImportBatch,uid:str=Depends(workspace_id)):
     inserted=0
     skipped=0
     with get_pool().connection() as conn,conn.transaction():
@@ -233,7 +232,7 @@ class SavePublic(BaseModel):
 
 
 @router.post("/discovery/save")
-def save_public(data:SavePublic,uid:str=Depends(user_id)):
+def save_public(data:SavePublic,uid:str=Depends(workspace_id)):
     try: leads=discovery.search_public(data.city,data.category)
     except discovery.DiscoveryError as exc: raise HTTPException(503,str(exc))
     selected=set(data.source_refs)

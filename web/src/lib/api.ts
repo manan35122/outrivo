@@ -66,10 +66,25 @@ export const STAGES = [
   "won",
   "lost",
 ] as const;
+export type TeamSummary = { id: string; name: string; role: "owner" | "member" };
+const TEAM_KEY = "outrivo_active_workspace";
+export function selectedTeam() {
+  return typeof window === "undefined" ? "" : sessionStorage.getItem(TEAM_KEY) || "";
+}
+export function chooseTeam(id: string) {
+  if (id) sessionStorage.setItem(TEAM_KEY, id); else sessionStorage.removeItem(TEAM_KEY);
+}
+export function isSharedPage(path: string) {
+  return /^\/(dashboard|today|leads|campaigns|outreach)(?:\/|$)/.test(path);
+}
+function sharedApi(path: string) {
+  return /^(dashboard|daily-plan|leads|campaigns|campaign-templates|campaign-tasks|outreach|discovery)(?:[/?]|$)/.test(path);
+}
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public requestId?: string,
   ) {
     super(message);
   }
@@ -79,10 +94,11 @@ export async function api<T>(
   method = "GET",
   data?: unknown,
 ): Promise<T> {
+  const team = typeof window !== "undefined" && isSharedPage(window.location.pathname) && sharedApi(path) ? selectedTeam() : "";
   const res = await fetch("/api/agent/" + path, {
     method,
     cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-Outrivo-Request": "1" },
+    headers: { "Content-Type": "application/json", "X-Outrivo-Request": "1", ...(team ? {"X-Outrivo-Workspace": team} : {}) },
     ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
   });
   const result = await res.json();
@@ -99,7 +115,8 @@ export async function api<T>(
       typeof window !== "undefined"
     )
       window.location.assign("/login");
-    throw new ApiError(detail, res.status);
+    const rid = res.headers.get("x-request-id") || undefined;
+    throw new ApiError(detail + (rid && res.status >= 500 ? " (Reference: " + rid + ")" : ""), res.status, rid);
   }
   return result as T;
 }

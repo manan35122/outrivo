@@ -10,7 +10,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, ValidationError
 from psycopg.types.json import Jsonb
 
-from .auth import user_id
+from .auth import workspace_id
 from .db import get_pool
 from . import usage, llm_provider
 from .callbacks import RunCollector
@@ -25,6 +25,9 @@ stage,notes,created_at,updated_at,follow_up_on,analysis,analyzed_at"""
 def lock_account(conn, uid):
     # Serialize duplicate checks and bulk operations across all app instances.
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (uid,))
+    # Covers an account created during a rolling deployment before the new login code.
+    if uid.startswith("acct_"):
+        conn.execute("INSERT INTO data_scopes(id,account_id) SELECT id,id FROM app_users WHERE id=%s ON CONFLICT DO NOTHING",(uid,))
 
 
 def find_duplicate(conn, uid, fields, exclude_id=None):
@@ -57,6 +60,10 @@ def track_changes(conn, uid, before, after):
 
 
 def load_profile(conn, uid):
+    if uid.startswith("team_"):
+        team = conn.execute("SELECT name,offer,target_market,location FROM teams WHERE id=%s",(uid,)).fetchone()
+        if team:
+            return {**team, "business": team["name"]}
     return {r["key"]: r["value"] for r in conn.execute(
         "SELECT key,value FROM user_memories WHERE user_id=%s AND key IN ('business','offer','target_market','location','name')",
         (uid,)).fetchall()}
@@ -132,7 +139,7 @@ def owned(conn, uid, lid, for_update=False):
 
 
 @router.get("/leads/{lead_id}")
-def details(lead_id:int, uid:str=Depends(user_id)):
+def details(lead_id:int, uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn, conn.transaction():
         row = owned(conn,uid,lead_id)
         profile = load_profile(conn,uid)
@@ -150,7 +157,7 @@ class Note(BaseModel):
 
 
 @router.post("/leads/{lead_id}/notes",status_code=201)
-def add_note(lead_id:int, data:Note, uid:str=Depends(user_id)):
+def add_note(lead_id:int, data:Note, uid:str=Depends(workspace_id)):
     if not data.text.strip():
         raise HTTPException(422,"Enter a note.")
     with get_pool().connection() as conn, conn.transaction():
@@ -184,7 +191,7 @@ No URLs, HTML or markdown."""
 
 
 @router.post("/leads/{lead_id}/analyze")
-def analyze(lead_id:int, uid:str=Depends(user_id)):
+def analyze(lead_id:int, uid:str=Depends(workspace_id)):
     with get_pool().connection() as conn, conn.transaction():
         lock_account(conn,uid)
         row = owned(conn,uid,lead_id)
@@ -224,7 +231,7 @@ class Bulk(BaseModel):
 
 
 @router.post("/leads/bulk")
-def bulk(data:Bulk,uid:str=Depends(user_id)):
+def bulk(data:Bulk,uid:str=Depends(workspace_id)):
     ids = sorted(set(data.ids))
     affected = skipped = 0
     if data.action == "stage" and not data.stage:

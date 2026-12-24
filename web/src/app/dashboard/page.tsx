@@ -9,6 +9,7 @@ import {
   Loading,
   Stage,
   useAccount,
+  useActiveTeam,
 } from "@/components/workspace";
 import { api, display, date, STAGES, type Lead } from "@/lib/api";
 type Summary = {
@@ -21,6 +22,7 @@ type Summary = {
 };
 function Dashboard() {
   const user = useAccount();
+  const team=useActiveTeam();
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -31,15 +33,15 @@ function Dashboard() {
   return (
     <>
       <PageHeading
-        title={"Welcome, " + user.name.split(" ")[0]}
+        title={team?team.name:"Welcome, " + user.name.split(" ")[0]}
         subtitle="Review your active pipeline, outreach and next steps."
         action={
-          <Link href="/assistant" className="ws-button ws-primary">
-            ✦ Start a conversation
+          <Link href={team?"/teams":"/assistant"} className="ws-button ws-primary">
+            {team?"Manage team":"✦ Start a conversation"}
           </Link>
         }
       />
-      {!user.onboarding_complete && <section className="ws-card account-banner"><div><h2>Personalize your workspace</h2><p className="ws-muted">Tell Outrivo about your business, target customers and outreach preferences.</p></div><Link href="/onboarding" className="ws-button ws-primary">Set up your workspace →</Link></section>}
+      {!team&&!user.onboarding_complete && <section className="ws-card account-banner"><div><h2>Personalize your workspace</h2><p className="ws-muted">Tell Outrivo about your business, target customers and outreach preferences.</p></div><Link href="/onboarding" className="ws-button ws-primary">Set up your workspace →</Link></section>}
       {!user.email_verified && <section className="ws-card account-banner"><div><h2>Verify your email</h2><p className="ws-muted">Protect access to your account and enable password recovery when email delivery is available.</p></div><Link href="/settings" className="ws-button">Account settings →</Link></section>}
       {error ? (
         <Notice error>{error}</Notice>
@@ -61,7 +63,7 @@ function Dashboard() {
               </div>
             ))}
           </div>
-          <section className="ws-card camp-plan-footer"><div><h2>Today’s action plan</h2><p className="ws-muted">Review due follow-ups, prioritize work with AI and track your campaign tasks.</p></div><div className="ws-row-actions"><Link className="ws-button" href="/campaigns">Campaigns</Link><Link className="ws-button ws-primary" href="/today">Open today →</Link></div></section>
+          <section className="ws-card camp-plan-footer"><div><h2>Today’s action plan</h2><p className="ws-muted">{team?"Review shared follow-ups and campaign tasks.":"Review due follow-ups, prioritize work with AI and track your campaign tasks."}</p></div><div className="ws-row-actions"><Link className="ws-button" href="/campaigns">Campaigns</Link><Link className="ws-button ws-primary" href="/today">Open today →</Link></div></section>
           <div className="ws-two">
             <section className="ws-card">
               <div className="ws-card-heading">
