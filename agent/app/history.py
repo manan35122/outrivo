@@ -12,6 +12,7 @@ import json
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from .memory import clean_excerpt
 from .config import MAX_HISTORY_MESSAGES, MAX_HISTORY_TOKENS
 
 OLD_TOOL_RESULT_CHARS = 600
@@ -26,10 +27,11 @@ def text_of(message) -> str:
 
 
 def _estimate_tokens(messages) -> int:
-    return sum(len(str(m.content)) for m in messages) // 4
+    return sum(6 + (len(text_of(m).encode()) + len(str(getattr(m, "tool_calls", ""))) + 2) // 3
+               for m in messages)
 
 
-def _compact_tool_message(message: ToolMessage) -> ToolMessage:
+def _compact_tool_message(message: ToolMessage, limit=OLD_TOOL_RESULT_CHARS) -> ToolMessage:
     raw = text_of(message)
     try:
         data = json.loads(raw)
@@ -38,28 +40,29 @@ def _compact_tool_message(message: ToolMessage) -> ToolMessage:
     if isinstance(data, dict) and isinstance(data.get("leads"), list):
         data = {
             **{k: v for k, v in data.items() if k != "leads"},
-            "leads": [{f: lead[f] for f in LEAD_FIELDS if f in lead} for lead in data["leads"] if isinstance(lead, dict)],
+            "leads": [{f: lead[f] for f in (*LEAD_FIELDS, "draft_ids", "sent") if f in lead} for lead in data["leads"] if isinstance(lead, dict)],
         }
-        raw = json.dumps(data)
-    if len(raw) > OLD_TOOL_RESULT_CHARS:
-        raw = raw[:OLD_TOOL_RESULT_CHARS] + "...(shortened)"
+        raw = json.dumps(data, ensure_ascii=False)
+        while len(raw) > limit and data["leads"]:
+            data["leads"].pop()
+            data["shortened"] = True
+            raw = json.dumps(data, ensure_ascii=False)
+    if len(raw) > limit:
+        raw = json.dumps({"shortened": True, "excerpt": raw[:max(0, limit - 50)]})
     return ToolMessage(content=raw, tool_call_id=message.tool_call_id, name=message.name)
 
 
 def _digest(dropped) -> str | None:
     if not dropped:
         return None
-    said = [text_of(m)[:100] for m in dropped if isinstance(m, HumanMessage)][-5:]
-    tools: list[str] = []
-    for m in dropped:
-        if isinstance(m, AIMessage):
-            for call in m.tool_calls:
-                if call["name"] not in tools:
-                    tools.append(call["name"])
-    line = "Older messages in this conversation were dropped to save space. The user earlier said: " + " | ".join(said)
-    if tools:
-        line += f". Tools used earlier: {', '.join(tools)}"
-    return line + ". If you need lead or draft ids, call get_pipeline."
+    # Keep recent user constraints and tool references, never imply an action succeeded.
+    said = [text_of(m) for m in dropped if isinstance(m, HumanMessage)][-5:]
+    said = [clean_excerpt(text)[:100] for text in said]
+    tools = list(dict.fromkeys(call["name"] for m in dropped if isinstance(m, AIMessage)
+                              for call in m.tool_calls))[-5:]
+    return ("Older messages in this conversation were dropped. Earlier requests: "
+            + " | ".join(said) + ". Tools requested: " + ", ".join(tools)
+            + ". Verify saved leads and drafts with get_pipeline.")
 
 
 def trim_history(
@@ -81,11 +84,18 @@ def trim_history(
         return i
 
     start = next_human(max(0, len(msgs) - max_messages))
+    # Compact before budgeting. Leave the full checkpoint untouched.
+    for i in range(start, last_human):
+        if isinstance(msgs[i], ToolMessage):
+            msgs[i] = _compact_tool_message(msgs[i])
+    current = msgs[last_human:]
+    results = [m for m in current if isinstance(m, ToolMessage)]
+    if results and _estimate_tokens(current) > max_tokens:
+        remaining = max_tokens - _estimate_tokens([m for m in current if not isinstance(m, ToolMessage)])
+        limit = max(200, remaining * 2 // len(results))
+        for i in range(last_human, len(msgs)):
+            if isinstance(msgs[i], ToolMessage) and len(text_of(msgs[i]).encode()) > limit:
+                msgs[i] = _compact_tool_message(msgs[i], limit)
     while start < last_human and _estimate_tokens(msgs[start:]) > max_tokens:
         start = next_human(start + 1)
-
-    kept = [
-        _compact_tool_message(m) if isinstance(m, ToolMessage) and start + i < last_human else m
-        for i, m in enumerate(msgs[start:])
-    ]
-    return kept, _digest(msgs[:start])
+    return msgs[start:], _digest(msgs[:start])

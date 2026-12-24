@@ -1,6 +1,8 @@
 """Provider-neutral model routing. A fallback retries only an LLM call, never a graph/tool."""
 import json
 import logging
+import time
+import threading
 from dataclasses import dataclass, replace
 
 from langchain_core.messages import AIMessage, SystemMessage, HumanMessage, ToolMessage
@@ -18,6 +20,10 @@ class ModelUnavailable(RuntimeError):
     """None of the configured models produced a usable response."""
 
 
+class ModelRateLimited(ModelUnavailable):
+    pass
+
+
 @dataclass(frozen=True)
 class Candidate:
     provider: str
@@ -25,11 +31,32 @@ class Candidate:
     client: object
 
 
-def provider_specs():
-    return (
-        (settings.PRIMARY_PROVIDER, settings.PRIMARY_MODEL),
+# Share quota pauses across roles in this worker. Never retain user input.
+_pauses = {}
+_lock = threading.Lock()
+
+
+def _pause(key, exc):
+    response = getattr(exc, "response", None)
+    if response is None:
+        response = getattr(exc, "raw_response", None)
+    headers = getattr(response, "headers", None) or {}
+    try:
+        delay = float(headers.get("retry-after", 60))
+    except (ValueError, TypeError):
+        delay = 60
+    with _lock:
+        _pauses[key] = max(_pauses.get(key, 0), time.monotonic() + min(86400, max(1, delay)))
+
+
+def provider_specs(role="main"):
+    primary = ((settings.PRIMARY_PROVIDER, settings.PRIMARY_MODEL) if role == "main"
+               else ("groq", settings.BACKGROUND_MODEL))
+    return tuple(dict.fromkeys((
+        primary,
         (settings.FALLBACK_PROVIDER, settings.FALLBACK_MODEL),
-    )
+        ("groq", settings.BACKUP_MODEL),
+    )))
 
 
 def provider_key(provider: str) -> str:
@@ -151,7 +178,14 @@ class ProviderRouter:
         return ProviderRouter(candidates, self.role)
 
     def invoke(self, messages, config=None):
+        limited = False
         for c in self.candidates:
+            key = (c.provider, c.model_name)
+            with _lock:
+                paused = _pauses.get(key, 0) > time.monotonic()
+            if paused:
+                limited = True
+                continue
             # Preserve LangGraph's callbacks, request context, and user isolation.
             invocation_config = merge_configs(config or {}, {"metadata": {
                 "outrivo_provider": c.provider, "outrivo_model": c.model_name,
@@ -166,9 +200,16 @@ class ProviderRouter:
                 log.info("model=%s provider=%s role=%s status=ok", c.model_name, c.provider, self.role)
                 return response
             except Exception as exc:
+                if getattr(exc, "status_code", None) == 429 or type(exc).__name__ in {
+                    "RateLimitError", "TooManyRequestsResponseError"
+                }:
+                    limited = True
+                    _pause(key, exc)
                 # Never log provider exception bodies; they might contain secrets.
                 log.warning("model=%s provider=%s role=%s status=failed error_type=%s",
                             c.model_name, c.provider, self.role, type(exc).__name__)
+        if limited:
+            raise ModelRateLimited("Rate limited and no alternate model available")
         raise ModelUnavailable("All configured language models are unavailable")
 
 
@@ -179,20 +220,29 @@ def build_model(role="main"):
         "extractor": (settings.EXTRACTOR_OUTPUT_TOKENS, settings.FALLBACK_EXTRACTOR_OUTPUT_TOKENS),
     }
     candidates = []
-    for index, (provider, model_name) in enumerate(provider_specs()):
+    for index, (provider, model_name) in enumerate(provider_specs(role)):
         if not provider_key(provider):
             log.warning("Skipping unconfigured LLM provider: %s", provider)
             continue
-        timeout = settings.LLM_TIMEOUT_SECONDS if index == 0 else settings.FALLBACK_LLM_TIMEOUT_SECONDS
-        candidates.append(_make_candidate(provider, model_name, caps[role][index], timeout))
+        timeout = settings.LLM_TIMEOUT_SECONDS if provider == "groq" else settings.FALLBACK_LLM_TIMEOUT_SECONDS
+        candidates.append(_make_candidate(provider, model_name, caps[role][int(provider == "openrouter")], timeout))
     return ProviderRouter(candidates, role)
 
 
 def probe_provider(provider, model_name, fallback=False):
     """Test one configured provider directly, without silently falling back."""
     timeout = settings.FALLBACK_LLM_TIMEOUT_SECONDS if fallback else settings.LLM_TIMEOUT_SECONDS
-    max_tokens = 512 if fallback else 32
-    candidate = _make_candidate(provider, model_name, max_tokens, timeout)
-    return ProviderRouter([candidate], "classifier").invoke(
-        [SystemMessage(content="Reply with exactly ON."), HumanMessage(content="Confirm connectivity.")]
-    )
+    from .tools import ALL_TOOLS
+    candidate = _make_candidate(provider, model_name, 1200 if fallback else 768, timeout)
+    if model_name == settings.BACKGROUND_MODEL:
+        return ProviderRouter([candidate], "classifier").invoke(
+            [SystemMessage("Reply with exactly ON."), HumanMessage("Confirm connectivity.")]
+        )
+    # Request the real tool schema but never execute a probe against customer data.
+    reply = ProviderRouter([candidate]).bind_tools(ALL_TOOLS).invoke([
+        SystemMessage("Use get_pipeline to answer pipeline questions. Call it once without a filter."),
+        HumanMessage("Show my pipeline."),
+    ])
+    if len(reply.tool_calls) != 1 or reply.tool_calls[0]["name"] != "get_pipeline":
+        raise ValueError("Expected a pipeline tool call")
+    return reply

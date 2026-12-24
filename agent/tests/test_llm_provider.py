@@ -34,8 +34,8 @@ class Stub:
 
 def router(primary, fallback, role="main"):
     return ProviderRouter([
-        Candidate("groq", "qwen/qwen3.8-27b", primary),
-        Candidate("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", fallback),
+        Candidate("groq", "openai/gpt-oss-120b", primary),
+        Candidate("openrouter", "z-ai/glm-5.3:free", fallback),
     ], role)
 
 
@@ -52,7 +52,7 @@ def test_fallback_binds_tools_and_keeps_context():
     r = router(p, f).bind_tools(ALL_TOOLS)
     result = r.invoke([HumanMessage(content="Hi")], {"configurable": {"user_id": "alice"}})
     assert p.bound[0] == f.bound[0] == ALL_TOOLS
-    assert "parallel_tool_calls" not in f.bound[1]  # Nemotron does not advertise this parameter
+    assert "parallel_tool_calls" not in f.bound[1]
     assert f.seen[0][1]["configurable"]["user_id"] == "alice"
     assert result.response_metadata["outrivo_provider"] == "openrouter"
 
@@ -155,13 +155,17 @@ def response(model, message, finish_reason="stop"):
     }
 
 
-def test_real_sdk_fallback_tool_round_trip(fake_api):
+def test_real_sdk_fallback_tool_round_trip(fake_api, monkeypatch):
+    clock = [100.]
+    from types import SimpleNamespace
+    monkeypatch.setattr(llm_provider, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(llm_provider, "_pauses", {})
     groq_url, groq_requests, groq_replies = fake_api()
     router_url, router_requests, router_replies = fake_api()
-    p_model = "qwen/qwen3.8-27b"
-    f_model = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    p_model = "openai/gpt-oss-120b"
+    f_model = "z-ai/glm-5.3:free"
     primary = ChatGroq(model=p_model, api_key="test-key", base_url=groq_url,
-                       reasoning_effort="none", max_retries=0, timeout=2)
+                       reasoning_effort="low", max_retries=0, timeout=2)
     fallback = ChatOpenRouter(model=f_model, api_key="test-key", base_url=router_url,
                               max_retries=0, timeout=2000)
     r = router(primary, fallback).bind_tools(ALL_TOOLS)
@@ -181,6 +185,7 @@ def test_real_sdk_fallback_tool_round_trip(fake_api):
     assert tool_call.tool_calls[0]["name"] == "get_pipeline"
     assert tool_call.response_metadata["outrivo_provider"] == "openrouter"
 
+    clock[0] += 61
     reply = r.invoke([*messages, tool_call, ToolMessage(content='{"total":1}', tool_call_id="call_1")], cfg)
     assert reply.content == "You have one lead."
     assert reply.response_metadata["outrivo_provider"] == "groq"

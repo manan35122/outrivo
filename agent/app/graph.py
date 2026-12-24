@@ -27,7 +27,7 @@ from langgraph.graph.message import add_messages
 from . import safety
 from .config import MAX_TOOL_CALLS_PER_TURN
 from .history import text_of, trim_history
-from .memory import load_memories, parse_facts, save_facts
+from .memory import clean_excerpt, grounded_facts, load_memories, save_facts
 from .prompts import CLASSIFIER_USER, EXTRACT_PROMPT, build_system_prompt
 from .tools import ALL_TOOLS
 
@@ -42,10 +42,10 @@ EMPTY_REPLY = "Sorry, I couldn't put together a reply. Could you rephrase that?"
 # Facts are only extracted when the user is talking about themselves.
 SELF_CUE = re.compile(
     r"\b(i|we)\s+(am|are|run|own|sell|offer|provide|help|work|manage|operate|started|founded|specialize|specialise|"
-    r"prefer|like|usually|always|never|target|serve|do|have|need)\b"
+    r"prefer|like|usually|always|never|target|serve|have|live|moved|now offer|now run|now target)\b"
     r"|\b(i'm|im|we're|we've|i've|remember|call me)\b"
     r"|\b(my|our)\s+(business|company|agency|clinic|firm|startup|store|shop|name|product|service|offer|tone|"
-    r"target|clients?|customers?|team|goal|style|preference)s?\b",
+    r"location|market|audience|target|clients?|customers?|team|goal|style|preference)s?\b",
     re.IGNORECASE,
 )
 
@@ -177,12 +177,15 @@ def build_graph(main_llm, classifier_llm, extractor_llm, checkpointer=None):
     def memory_node(state: State, config) -> dict:
         try:
             text = next((text_of(m) for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
-            if len(text) < 12 or not SELF_CUE.search(text):
+            # Do not turn questions or one-off task constraints into profile updates.
+            text = clean_excerpt(text).strip()
+            if (not SELF_CUE.search(text) or text.endswith("?")
+                    or re.search(r"\b(?:don.t remember|do not (?:remember|save)|forget|this time|just for|for this (?:campaign|email|draft|message|search))\b", text, re.I)):
                 return {}
             raw = extractor_llm.invoke(
-                [SystemMessage(EXTRACT_PROMPT), HumanMessage(text[:1500])], config
+                [SystemMessage(EXTRACT_PROMPT), HumanMessage(text)], config
             )
-            save_facts(_user_id(config), parse_facts(text_of(raw)))
+            save_facts(_user_id(config), grounded_facts(text, text_of(raw)))
         except Exception:
             # Memory is best effort: a failure here must never lose the reply the user already earned.
             log.exception("memory extraction failed")

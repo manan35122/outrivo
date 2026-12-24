@@ -8,7 +8,7 @@ from langgraph.checkpoint.postgres import PostgresSaver
 
 from . import usage
 from .callbacks import RunCollector
-from .llm_provider import build_model, probe_provider, provider_specs, provider_key
+from .llm_provider import ModelRateLimited, ModelUnavailable, build_model, probe_provider, provider_specs, provider_key
 from .db import get_pool
 from .graph import EMPTY_REPLY, build_graph
 from .history import text_of
@@ -60,19 +60,18 @@ def warm_up() -> None:
 
 
 def _probe_fallback_once() -> None:
-    """Non-blocking startup check, at most once per UTC day per fallback model."""
+    """Non-blocking startup check, at most once per UTC day per model."""
     import os
     if os.getenv("PROBE_FALLBACK_ON_STARTUP", "1") != "1":
         return
-    specs = provider_specs()
-    if len(specs) < 2:
-        return
-    provider, model = specs[1]
-    if not provider_key(provider):
-        log.warning("fallback startup probe skipped: key not configured")
-        return
+    for provider, model in dict.fromkeys((*provider_specs(), *provider_specs("classifier"))):
+        if provider_key(provider):
+            _check_model(provider, model)
+
+
+def _check_model(provider, model):
     probe_user = "system_model_probe"
-    probe_thread = f"{provider}:{model}"
+    probe_thread = f"tools-v2:{provider}:{model}"
     try:
         with get_pool().connection() as conn:
             prior = conn.execute("""SELECT 1 FROM usage_log WHERE user_id=%s AND thread_id=%s
@@ -80,19 +79,19 @@ def _probe_fallback_once() -> None:
             if prior:
                 return
         try:
-            res = probe_provider(provider, model, fallback=True)
+            res = probe_provider(provider, model, fallback=provider == "openrouter")
             tokens = res.usage_metadata or {}
             count_in, count_out = int(tokens.get("input_tokens", 0)), int(tokens.get("output_tokens", 0))
             status = "returned"
-            log.info("fallback startup probe passed provider=%s model=%s", provider, model)
+            log.info("model startup probe passed provider=%s model=%s", provider, model)
         except Exception as exc:
             count_in, count_out, status = 0, 0, "failed"
-            log.warning("fallback startup probe failed provider=%s model=%s error_type=%s", provider, model, type(exc).__name__)
+            log.warning("model startup probe failed provider=%s model=%s error_type=%s", provider, model, type(exc).__name__)
         usage.record_usage(probe_user, probe_thread, count_in, count_out, [
             {"provider":provider,"model":model,"role":"startup_probe","status":status,"tokens_in":count_in,"tokens_out":count_out}
         ])
     except Exception:
-        log.exception("fallback startup probe could not be recorded")
+        log.exception("model startup probe could not be recorded")
 
 
 
@@ -120,6 +119,12 @@ def run_chat(user_id: str, thread_id: str, message: str, request_id: str | None 
     try:
         result = get_graph().invoke({"messages": [HumanMessage(content=message)]}, config)
         reply = _final_reply(result)
+    except ModelRateLimited:
+        reply = "The AI service has reached a usage limit. Please try again later."
+        error = "model_rate_limited"
+    except ModelUnavailable:
+        reply = "The AI service is temporarily unavailable. Please try again shortly."
+        error = "model_unavailable"
     except Exception:
         log.exception("chat failed user=%s", user_id)
         reply, error = FRIENDLY_ERROR, "agent_error"

@@ -5,9 +5,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 PRIMARY_PROVIDER = os.getenv("PRIMARY_PROVIDER", "groq").strip().lower()
-PRIMARY_MODEL = os.getenv("PRIMARY_MODEL", "qwen/qwen3.8-27b").strip()
+PRIMARY_MODEL = os.getenv("PRIMARY_MODEL", "openai/gpt-oss-120b").strip()
 FALLBACK_PROVIDER = os.getenv("FALLBACK_PROVIDER", "openrouter").strip().lower()
-FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free").strip()
+FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "z-ai/glm-5.3:free").strip()
+BACKUP_MODEL = os.getenv("BACKUP_MODEL", "qwen/qwen3.8-27b").strip()
+BACKGROUND_MODEL = os.getenv("BACKGROUND_MODEL", "openai/gpt-oss-20b").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 DATABASE_URL = os.getenv("DATABASE_URL", "")
@@ -16,9 +18,9 @@ DATABASE_URL = os.getenv("DATABASE_URL", "")
 # as the visible answer or tool arguments.
 MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "1200"))
 FALLBACK_MAX_OUTPUT_TOKENS = int(os.getenv("FALLBACK_MAX_OUTPUT_TOKENS", "2500"))
-CLASSIFIER_OUTPUT_TOKENS = 16
+CLASSIFIER_OUTPUT_TOKENS = 384
 FALLBACK_CLASSIFIER_OUTPUT_TOKENS = 512
-EXTRACTOR_OUTPUT_TOKENS = 300
+EXTRACTOR_OUTPUT_TOKENS = 768
 FALLBACK_EXTRACTOR_OUTPUT_TOKENS = 1024
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "15"))
 FALLBACK_LLM_TIMEOUT_SECONDS = float(os.getenv("FALLBACK_LLM_TIMEOUT_SECONDS", "25"))

@@ -231,7 +231,11 @@ def control(user=Depends(owner)):
         routes=conn.execute("""SELECT route,sum(requests) AS requests,sum(failures) AS failures,
             round(sum(latency_ms)::numeric/nullif(sum(requests),0)) AS avg_ms FROM api_hourly_metrics
             WHERE hour>=date_trunc('hour',now())-interval '23 hours' GROUP BY route ORDER BY sum(failures) DESC,sum(requests) DESC LIMIT 12""").fetchall()
-        models=conn.execute("""SELECT m->>'provider' AS provider,m->>'model' AS model,m->>'status' AS status,count(*) AS calls
+        models=conn.execute("""SELECT m->>'provider' AS provider,m->>'model' AS model,CASE
+            WHEN m->>'error_type' IN ('RateLimitError','TooManyRequestsResponseError') THEN 'rate limited'
+            WHEN m->>'error_type' IN ('NotFoundError','NotFoundResponseError') THEN 'endpoint unavailable'
+            WHEN m->>'error_type' ILIKE '%timeout%' THEN 'timeout'
+            ELSE m->>'status' END AS status,count(*) AS calls
             FROM usage_log CROSS JOIN LATERAL jsonb_array_elements(model_usage) m
             WHERE created_at>now()-interval '7 days' AND user_id IN (SELECT id FROM app_users) GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 50""").fetchall()
     return {"stats":stats,"metrics":metrics,"hourly":hourly,"errors":errors,"routes":routes,"models":models}

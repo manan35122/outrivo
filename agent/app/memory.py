@@ -9,7 +9,7 @@ import json
 import re
 
 from .db import get_pool
-from .safety import contains_secret
+from .safety import contains_secret, looks_like_injection, SECRET_IN_TEXT
 
 ALLOWED_KEYS = ("name", "business", "offer", "target_market", "location", "tone", "preferences", "goals")
 MAX_VALUE_CHARS = 200
@@ -23,7 +23,7 @@ def load_memories(user_id: str) -> dict[str, str]:
         rows = conn.execute(
             "SELECT key, value FROM user_memories WHERE user_id = %s", (user_id,)
         ).fetchall()
-    return {r["key"]: r["value"] for r in rows}
+    return parse_facts(json.dumps({r["key"]: r["value"] for r in rows}))
 
 
 def save_memory(user_id: str, key: str, value: str) -> None:
@@ -60,7 +60,7 @@ def parse_facts(raw: str) -> dict[str, str]:
         if not isinstance(value, (str, int, float)):
             continue
         value = str(value).strip()
-        if not value or contains_secret(value) or _EMAIL_OR_PHONE.search(value):
+        if not value or contains_secret(value) or _EMAIL_OR_PHONE.search(value) or looks_like_injection(value):
             continue
         facts[key] = value[:MAX_VALUE_CHARS]
     return facts
@@ -70,12 +70,34 @@ def save_facts(user_id: str, facts: dict[str, str]) -> int:
     """Save facts (keys are already validated). Returns how many were saved."""
     if not facts:
         return 0
-    known = set(load_memories(user_id))
     saved = 0
-    for key, value in facts.items():
-        if key not in known and len(known) >= MAX_KEYS_PER_USER:
-            continue
-        save_memory(user_id, key, value)
-        known.add(key)
-        saved += 1
+    with get_pool().connection() as conn:
+        known = {r["key"]: r["value"] for r in conn.execute(
+            "SELECT key,value FROM user_memories WHERE user_id=%s", (user_id,)
+        ).fetchall()}
+        for key, value in parse_facts(json.dumps(facts)).items():
+            if known.get(key) == value or (key not in known and len(known) >= MAX_KEYS_PER_USER):
+                continue
+            conn.execute("""INSERT INTO user_memories (user_id,key,value) VALUES (%s,%s,%s)
+                ON CONFLICT (user_id,key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()
+                WHERE user_memories.value IS DISTINCT FROM EXCLUDED.value""", (user_id,key,value))
+            known[key] = value
+            saved += 1
     return saved
+
+
+def clean_excerpt(text):
+    return _EMAIL_OR_PHONE.sub("[contact]", SECRET_IN_TEXT.sub("[redacted]", text))
+
+
+def grounded_facts(source, raw):
+    """Require some evidence from the current user message, never a previous turn."""
+    def words(text):
+        return set(re.findall(r"[^\W_]+", text.casefold())) - {
+            "i", "we", "the", "a", "an", "and", "to", "my", "our", "for", "of",
+            "business", "company", "in", "is", "are", "run", "offer", "prefer", "target",
+            "contact", "redacted",
+        }
+    evidence = words(source)
+    return {k: v for k, v in parse_facts(raw).items()
+            if words(v) & evidence and "[contact]" not in v and "[redacted]" not in v}

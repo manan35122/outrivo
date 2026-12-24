@@ -55,11 +55,13 @@ AI sales and outreach engine: finds leads, writes personalised outreach, and tra
 
 | Role | Primary | Fallback |
 |---|---|---|
-| Outreach Agent | Groq: `qwen/qwen3.8-27b` | OpenRouter: `nvidia/nemotron-3-ultra-550b-a55b:free` |
-| Guard classifier | Same primary, small non-thinking budget | Same fallback, larger reasoning-aware budget |
-| Memory extractor | Same primary, JSON prompt | Same fallback, larger reasoning-aware budget |
+| Outreach Agent | Groq: `openai/gpt-oss-120b` | OpenRouter: `z-ai/glm-5.3:free` |
+| Guard classifier | Groq: `openai/gpt-oss-20b` | Same fallback, larger reasoning-aware budget |
+| Memory extractor | Groq: `openai/gpt-oss-20b` | Same fallback, larger reasoning-aware budget |
 
-Add `GROQ_API_KEY` and `OPENROUTER_API_KEY` in a local ignored `.env` or Render's Environment settings. The OpenRouter model must end in `:free`; this avoids accidentally selecting a paid variant. Groq must be on its free plan to avoid charges. If only one key is configured, only that provider is used; both are needed for redundancy. On provider failures, rate limits, timeouts, malformed tool calls, empty or incomplete replies, the router tries the alternate model **for the current LLM call**, not the full graph. Completed tool actions are not replayed by the router. If both fail, the main agent returns the existing chat-shaped friendly error.
+All roles have a final Groq fallback (`BACKUP_MODEL=qwen/qwen3.8-27b`). A rate limit pauses that model in the current worker. Startup probes request a read-only tool call without executing it.
+
+Add `GROQ_API_KEY` and `OPENROUTER_API_KEY` in a local ignored `.env` or Render's Environment settings. The OpenRouter model must end in `:free`; this avoids accidentally selecting a paid variant. Groq must be on its free plan to avoid charges. If only one key is configured, only that provider is used; both are needed for redundancy. On provider failures, rate limits, timeouts, malformed tool calls, empty or incomplete replies, the router tries the alternate model **for the current LLM call**, not the full graph. Completed tool actions are not replayed by the router. If all fail, the main agent returns the existing chat-shaped friendly error.
 
 The existing Anthropic checkpoint contents are translated into provider-neutral tool messages when switching providers. The 5 existing tools, database, and response contract are unchanged. API keys and provider exception details are never included in frontend responses. Free-tier quotas/availability are not guaranteed, and paid accounts are subject to their own costs.
 
@@ -86,7 +88,7 @@ flowchart TD
 
 | Node | Job |
 |---|---|
-| **Guard Agent** (`guard`) | Regex rules for prompt injection and requests for other users' data (free). Then a keyword shortcut for obviously on-topic messages. Only unclear messages go to a small ON/OFF model call (16 output tokens on the primary). Blocked messages are removed from the stored thread. |
+| **Guard Agent** (`guard`) | Regex rules for prompt injection and requests for other users' data (free). Then a keyword shortcut for obviously on-topic messages. Only unclear messages go to a small ON/OFF model call (384 output tokens including reasoning on the primary). Blocked messages are removed from the stored thread. |
 | **Outreach Agent** (`agent`) | The main model. Gets the system prompt, the user's long-term memories, and the trimmed thread; decides which tools to call and writes the reply. |
 | **Tool Executor** (`tools`) | Runs the model's tool calls one at a time, passing `user_id` from the server config. Bad arguments come back as an error the model can fix. |
 | **Memory Agent** (`memory`) | After the reply, when the user said something about themselves, a small model call extracts business facts and saves them per `user_id`. |
@@ -117,10 +119,10 @@ How the tools stay safe:
 - Holds the messages, tool calls and tool results of one `thread_id`, including a pending "send these?" question.
 - Stored by the LangGraph **Postgres checkpointer** in Neon, so it survives server restarts and redeploys (tested).
 - The thread is stored under `"<len(user_id)>:<user_id>:<thread_id>"`. Two users who send the same `thread_id` get two separate conversations, and one can never read the other's.
-- **Trimming long chats** (only what is sent to the model; the full thread stays stored): keep the last 12 messages starting on a user message, always keep the whole current turn, drop oldest turns while above about 4,000 tokens, shrink tool results from earlier turns to `id, company, name, city, stage`, and add a one-line digest of what was dropped (built in code, no extra model call). If the agent needs ids that were dropped, it calls `get_pipeline`.
+- **Trimming long chats** (only what is sent to the model; the full thread stays stored): keep the last 12 messages starting on a user message, always keep the whole current turn, compact earlier tool results including draft IDs and sent counts, shorten oversized current tool results, drop oldest turns while above about 4,000 estimated history tokens, and add a one-line digest of what was dropped (built in code, no extra model call). If the agent needs ids that were dropped, it calls `get_pipeline`.
 
 **Long-term memory (across conversations)**
-- Stored in the `user_memories` table, one row per `(user_id, key)`. Loaded into the agent's prompt at every model call.
+- Stored in the `user_memories` table, one row per `(user_id, key)`. Filtered before use in main chat prompts. Extraction skips questions and common temporary requests, checks for supporting words in the user message, and avoids rewriting unchanged facts.
 - **Saved:** only these keys: `name, business, offer, target_market, location, tone, preferences, goals`. Values are short (max 200 characters), at most 20 keys per user.
 - **Not saved:** passwords, API keys, tokens, card or payment details, ID numbers, emails and phone numbers, lead contact details (those live in the `leads` table), full transcripts, small talk, anything from a blocked message, and anything about other users. This is enforced in code (`memory.parse_facts`), not just by prompt.
 
