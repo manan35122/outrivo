@@ -1,3 +1,4 @@
+import CoralGlow from "@/components/coral-glow";
 import Link from "next/link";
 import ProductScene, { DemoOutreach } from "@/components/product-scene";
 import { LandingSession, LandingAccountLink } from "@/components/landing-session";
@@ -27,6 +28,7 @@ export default function Home() {
 
       <main id="main-content">
         <section className="lp-hero">
+          <CoralGlow />
           <div className="lp-hero-content">
             <p className="lp-kicker"><span className="lp-kicker-dot" /> AI-powered sales workspace</p>
             <h1>Find prospects.<br />Start <span>conversations.</span></h1>
@@ -117,6 +119,7 @@ export default function Home() {
         </section>
 
         <section className="lp-cta">
+          <CoralGlow />
           <div className="lp-cta-lines" aria-hidden="true" />
           <div><h2>Make your next<br />conversation count.</h2><p>Bring your business goals. Get your pipeline moving today.</p></div>
           <LandingAccountLink href="/signup" className="lp-button lp-button-accent">Create free workspace <Arrow /></LandingAccountLink>
