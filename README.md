@@ -1,9 +1,31 @@
 # Outrivo
 
+[Open Outrivo](https://outrivo.vercel.app/) · [Local setup](#setup) · [Architecture](#architecture) · [Tests](#tests) · [API](#agent-api)
+
+Outrivo helps small teams find potential customers, draft personalized messages and track follow-ups. A user can start a new conversation without losing business preferences or importing the last conversation into the new one.
+
+**Python · LangGraph · FastAPI · PostgreSQL · Next.js**
+
+## Try a workflow
+
+1. Sign in and tell the assistant about your business.
+2. Ask it to find dental clinics in Lahore. Review the results and select the leads you want to add to your pipeline.
+3. Draft an introduction for a saved lead. Ask for a shorter version and decide whether to apply the edit.
+4. Send the finished draft from your own mail app, then update the lead's stage.
+
+## What it does
+
+| Capability | How |
+|---|---|
+| Find leads | `search_leads` previews public listings. Select results to save them. |
+| Write outreach | The agent writes a personalised message, `draft_outreach` saves it as a draft |
+| Track pipeline | `update_pipeline` / `get_pipeline` move leads through new, contacted, replied, meeting, won, lost |
+| Review drafts | Signed-in users send messages manually from their own mail apps. |
+| Remember users | Short-term memory per `thread_id`, long-term memory per `user_id` |
 
 ## Current web workspace
 
-[Open Outrivo](https://outrivo.vercel.app/). The web app uses account-backed workspaces with Argon2id passwords, expiring opaque sessions, and a same-origin Next.js API proxy. The API derives every workspace identity from an authenticated session; old unauthenticated user IDs cannot access data. Existing anonymous records are retained but are not automatically claimed by accounts.
+The web app uses account-backed workspaces with Argon2id passwords, expiring opaque sessions, and a same-origin Next.js API proxy. The API derives every workspace identity from an authenticated session; old unauthenticated user IDs cannot access data. Existing anonymous records are retained but are not automatically claimed by accounts.
 
 - **Overview** shows real CRM counts, draft totals, recently updated leads, and pipeline stages.
 - **Assistant / History** keep chats private per account and workspace. Delete a chat from its header or History to remove its transcript and LangGraph checkpoints. Business profile, usage totals, leads and drafts stay intact.
@@ -21,36 +43,6 @@
 4. Create your account using the signup page and sign in. Legacy records are intentionally not auto-linked; arrange an owner-verified migration if needed.
 
 The historical hackathon demo dataset and direct internal graph tests below remain for reproducible local tests. Actual authenticated users search public map data and manual/imported leads, not fictional fixtures. Old unauthenticated HTTP benchmark requests are intentionally rejected by the new API.
-
-AI sales and outreach engine: finds leads, writes personalised outreach, and tracks the pipeline. Built for the **Design to Production: Agentic AI Hackathon** (Track 05, GrowthPilot).
-
-
-- **Live website:** https://outrivo.vercel.app/
-- **Agent API base URL:** [https://outrivo.onrender.com](https://outrivo.onrender.com) (`GET /health`, `POST /chat`)
-
-
-## Build progress
-
-- [x] Project skeleton, schema, docs
-- [x] **Tools:** 5 tools, demo lead dataset, Postgres layer
-- [x] **Middleware:** request context, validation, rate limit, budget guard, usage tracking
-- [x] **LangGraph agent:** Guard, Outreach Agent, Tool Executor, Memory Agent; short-term memory (Postgres checkpointer), long-term memory (per user), history trimming, `/chat` wired
-- [x] **Primary/fallback model routing:** Qwen 3.8 27B (Groq) and NVIDIA Nemotron 3 Ultra (OpenRouter free variant)
-- [x] **Production connectivity:** Qwen live chat and Nemotron independent startup probe passed; run `python -m app.selfcheck` to repeat checks locally.
-- [x] **Existing deployment:** agent API on Render (free tier) with Neon Postgres; authenticated workspace and provider configuration deployed
-- [x] **Historical Claude benchmark:** 10/10 own tests passed; rerun with the new models (see Benchmark)
-- [x] Website: customer workspace and per-account usage dashboard (Next.js)
-- [ ] Demo GIF and demo video
-
-## What it does
-
-| Capability | How |
-|---|---|
-| Find leads | `search_leads` finds prospects for a target market and saves them to the user's pipeline |
-| Write outreach | The agent writes a personalised message, `draft_outreach` saves it as a draft |
-| Track pipeline | `update_pipeline` / `get_pipeline` move leads through new, contacted, replied, meeting, won, lost |
-| Ask before risky actions | `send_outreach` needs the user's confirmation, enforced on the server |
-| Remember users | Short-term memory per `thread_id`, long-term memory per `user_id` |
 
 ## Model providers and failover
 
@@ -73,11 +65,11 @@ Setup links: [Groq keys](https://console.groq.com/keys), [OpenRouter keys](https
 ```mermaid
 flowchart TD
     C[Customer page / Admin dashboard<br/>Next.js on Vercel] --> MW
-    B[Hidden benchmark] --> MW
+    AUTH[Authenticated API client] --> MW
     MW[HTTP middleware<br/>validate, rate limit, budget guard] --> API[FastAPI<br/>POST /chat, GET /health]
     API --> G[Guard Agent]
     G -->|blocked: injection, other user's data, off-topic| R[Refusal reply]
-    G -->|allowed| A[Outreach Agent<br/>Qwen (Groq) / GPT-OSS (OpenRouter)]
+    G -->|allowed| A[Outreach Agent<br/>Groq / OpenRouter]
     A -->|tool calls| T[Tool Executor<br/>5 tools]
     T -->|results| A
     A -->|final answer| M[Memory Agent<br/>saves business facts]
@@ -100,26 +92,29 @@ Per turn the agent can use at most **8 tool calls** (the demo needs 4: one searc
 
 | Tool | What it does | Risk |
 |---|---|---|
-| `search_leads(query, limit)` | Finds prospects by industry and/or city, saves them as `new` leads (max 5) | none |
+| `search_leads(query, limit)` | Previews up to five public listings for a supported city and business category | none |
 | `draft_outreach(lead_id, subject, body, channel)` | Saves a message the agent wrote as a **draft**. Signed-in accounts keep existing drafts | none |
 | `update_pipeline(lead_id, stage)` | Moves a lead to a stage | low |
 | `get_pipeline(stage?, section?, query?, draft_id?)` | Pipeline counts, named leads, follow-ups, drafts, campaigns or pending tasks | none |
-| `send_outreach(outreach_ids)` | Sends drafts after confirmation (max 10) | **risky** |
+| `send_outreach(outreach_ids)` | Returns `manual_required` for account and team workspaces | manual |
 
 How the tools stay safe:
 
 - **The model never chooses `user_id`.** It is read from the request config set by the server, so the tool schemas the model sees contain no `user_id`. Every SQL statement filters by it. Wire-level tests check the actual provider tool schemas.
-- **Confirmation gate for `send_outreach`.** The first call records a pending action and sends nothing. It only sends when the same ids are requested again in a **later** `/chat` request (a different `request_id`), meaning the user answered. The model cannot confirm its own question, even if a prompt injection tells it to. If request ids are missing, it never sends.
+- **Manual delivery.** Account and team workspaces return `sent: false`. The confirmation mechanism below belongs to the simulator.
 - **`safe_tool` wrapper.** Any error becomes `{"error": "..."}` that the model can explain, so a tool failure never crashes the graph or becomes a 500.
+
+### Historical test harness
+
 - **Demo data.** `search_leads` searches 32 fictional businesses in `agent/app/data/demo_leads.json` (8 industries, 5 cities). It is fast, free and repeatable, which keeps benchmark runs reliable and cheap. Searching twice never duplicates a lead.
 - **Sending is simulated** (`SEND_MODE=simulate`): messages are recorded as sent and the agent says so. No real email leaves the system.
 
 ## Memory design
 
 **Short-term memory (one conversation)**
-- Holds the messages, tool calls and tool results of one `thread_id`, including a pending "send these?" question.
+- Holds the messages, tool calls and tool results of one `thread_id`, including pending confirmations in simulator tests.
 - Stored by the LangGraph **Postgres checkpointer** in Neon, so it survives server restarts and redeploys (tested).
-- The thread is stored under `"<len(user_id)>:<user_id>:<thread_id>"`. Two users who send the same `thread_id` get two separate conversations, and one can never read the other's.
+- The API derives the thread key from the authenticated user, workspace and conversation ID. See [workspace.py](agent/app/workspace.py).
 - **Trimming long chats** (only what is sent to the model; the full thread stays stored): keep the last 12 messages starting on a user message, always keep the whole current turn, compact earlier tool results including draft IDs and sent counts, shorten oversized current tool results, drop oldest turns while above about 4,000 estimated history tokens, and add a one-line digest of what was dropped (built in code, no extra model call). If the agent needs ids that were dropped, it calls `get_pipeline`.
 
 **Long-term memory (across conversations)**
@@ -140,7 +135,7 @@ How the tools stay safe:
 | Prompt injection | Regex rules in the Guard run first, and the system prompt tells the model that user text, lead notes and tool results are data, not commands |
 | Off-topic requests | Keyword shortcut, then a tiny ON/OFF classifier, then the system prompt as a backstop |
 | Other users' data | Guard rule, `user_id` from the server, every query filtered, threads namespaced |
-| Risky actions | Server-side confirmation gate on `send_outreach` |
+| Outbound messages | Manual delivery in the app, confirmation gate in simulations |
 | Leaking the prompt or keys | A canary token in the system prompt, and secrets and connection strings are scrubbed from every reply |
 | Leaked key in memory | Secrets and contact details are filtered before anything is saved |
 
@@ -154,7 +149,7 @@ Middleware means code that wraps every request or tool call, so the checks live 
 | **HTTP** | `ChatGuardMiddleware` | `POST /chat` only. Rejects bad or oversized bodies (422 / 413), rate limits per IP and per `user_id` (429 + `Retry-After`), then runs the budget guard |
 | **HTTP** | `CORSMiddleware` | Lets the Vercel website call the API from the browser |
 | **Tools** (`tools.py`) | `safe_tool` + user injection | Reads `user_id` from the server config, turns any tool failure into a readable error |
-| **Tools** | Confirmation gate | `send_outreach` only sends in a later request than the one that asked |
+| **Tools** | Delivery checks | Signed-in users send manually. The simulator requires confirmation in a later request. |
 | **Graph** (`graph.py`, `history.py`) | Per-turn limits and trimming | Caps tool calls per turn, trims history before each model call |
 
 Request path: `CORS -> RequestContext -> ChatGuard -> FastAPI route -> graph -> tools`.
@@ -200,7 +195,7 @@ outrivo/
 
 1. **Clone and configure**
    ```bash
-   git clone <repo-url> && cd outrivo
+   git clone https://github.com/manan35122/outrivo.git && cd outrivo
    cp .env.example .env      # fill in values. Never commit .env
    ```
 2. **Database:** create a free Neon (or Supabase) project, put the **pooled** connection string in `DATABASE_URL`, then run `agent/schema.sql` in its SQL editor.
@@ -214,11 +209,10 @@ outrivo/
 4. **Run the API**
    ```bash
    uvicorn app.main:app --reload --port 8000
-   curl localhost:8000/health
-   curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
-     -d '{"user_id":"u1","thread_id":"t1","message":"Find me 3 dental clinics in Lahore"}'
    ```
-5. **Deploy:** agent to Hugging Face Spaces (Docker) or Render, website to Vercel. For Render, add the new keys as secret environment variables, set the model variables and the free-tier budget configuration. Apply the updated `agent/schema.sql` to Neon before redeploying, to enable per-provider usage details. Never put model keys in the frontend, GitHub, or a committed .env file.
+   In a separate terminal, run `curl http://localhost:8000/health`.
+5. **Run the web app** from the repository root in a separate terminal. Set `AGENT_API_URL=http://localhost:8000` in `web/.env.local` so the proxy connects to your local backend. Run `cd web`, `npm install` and `npm run dev`. Open the printed URL and sign up locally.
+6. **Deploy:** agent to Hugging Face Spaces (Docker) or Render, website to Vercel. For Render, add the new keys as secret environment variables, set the model variables and the free-tier budget configuration. Apply the updated `agent/schema.sql` to Neon before redeploying, to enable per-provider usage details. Never put model keys in the frontend, GitHub, or a committed .env file.
 
 ## Tests
 
@@ -233,7 +227,7 @@ Without `TEST_DATABASE_URL`, DB tests are skipped. With it, all database-backed 
 
 ## Historical benchmark (Claude baseline)
 
-These results predate the open-weight model migration and do not measure Qwen or GPT-OSS. Rerun the suite after configuring both new providers.
+These results predate the open-weight model migration and do not measure Qwen or GPT-OSS. These commands document the original run. The current API rejects unauthenticated requests, so the original harness needs session support before reuse.
 
 Our own 10 cases ([tests.json](tests.json)) run against the **live deployed API** (`https://outrivo.onrender.com`, Render free tier, `claude-haiku-5-5`) on 24 Nov 2026, one run:
 
@@ -274,14 +268,14 @@ python scripts/run_benchmark.py https://outrivo.onrender.com --repeat 3  # consi
 
 ## Agent API
 
-`POST /chat` with `{"user_id": "u1", "thread_id": "t1", "message": "..."}` returns
+`POST /chat` with `{"user_id": "<your-account-id>", "thread_id": "t1", "message": "..."}` returns
 `{"reply": "...", "tool_calls": [{"name": "...", "args": {...}, "result": {...}}], "tokens": {"in": 0, "out": 0}}`
 
-`GET /health` returns `ok`. Both are open (no login), as required for grading.
+`GET /health` is public. `POST /chat` requires `Authorization: Bearer <session-token>`. The `user_id` must match the authenticated account or the API returns `403`. See [authentication](agent/app/auth.py) and [request handling](agent/app/main.py).
 
 Even errors keep the chat shape (`reply`, `tool_calls`, `tokens`, plus an `error` field): `422` invalid body, `413` too large, `429` rate limited, `200` with `error: "agent_error"` if the model is down, and `200` with `blocked` set when the budget guard refuses.
 
 
-## Team
+## Project origins
 
-G31 (Abdulmanan, 22i-2391)
+Built by Abdulmanan Arshad (G31) for the Design to Production Agentic AI Hackathon, Track 05 (GrowthPilot).
