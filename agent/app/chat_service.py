@@ -54,7 +54,33 @@ def warm_up() -> None:
     try:
         get_graph()
         log.info("graph ready")
-        _probe_fallback_once()
+        # Temporary release check. One transactionally reserved attempt per synthetic case.
+        import json
+        import time
+        from evaluation.live import CASES, measure
+        from psycopg.types.json import Jsonb
+        for case in CASES:
+            tag = "launch-20270101-" + case.id
+            with get_pool().connection() as conn, conn.transaction():
+                conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (tag,))
+                claim = conn.execute("""INSERT INTO usage_log(user_id,thread_id,tokens_in,tokens_out,cost_usd,model_usage)
+                    SELECT 'system_model_probe',%s,0,0,0,%s WHERE now() < '2027-01-01 10:00:00+00'
+                    AND NOT EXISTS (SELECT 1 FROM usage_log WHERE user_id='system_model_probe'
+                        AND model_usage @> %s) RETURNING id""",
+                    (f"tools-v2:{case.provider}:{case.model}",Jsonb([{"evaluation":tag}]),
+                     Jsonb([{"evaluation":tag}]))).fetchone()
+            if not claim:
+                continue
+            row = measure(case)
+            log.info("release_eval_v1 %s",json.dumps(row,separators=(",",":")))
+            ti,to = row.get("tokens_in") or 0,row.get("tokens_out") or 0
+            entry = {**row,"evaluation":tag,"role":"release_eval","tokens_in":ti,"tokens_out":to,
+                     "status":"returned" if "error" not in row else "failed"}
+            with get_pool().connection() as conn:
+                conn.execute("UPDATE usage_log SET model_usage=%s,tokens_in=%s,tokens_out=%s WHERE id=%s AND user_id='system_model_probe'",
+                             (Jsonb([entry]),ti,to,claim["id"]))
+            time.sleep(8)
+
     except Exception:
         log.exception("warm-up failed (will retry on the first request)")
 
