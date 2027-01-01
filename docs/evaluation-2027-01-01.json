@@ -1,0 +1,145 @@
+{
+  "date": "2027-01-01",
+  "source": "f83e4bbf93eb2bbfe716077dae5c5baf2ecb3f66",
+  "suite": {
+    "tests": 175,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "duration_seconds": 39.603,
+  "workflows": [
+    {
+      "case": "test_e01_search_preview_blocks_batched_write",
+      "passed": true,
+      "pytest_seconds": 0.219
+    },
+    {
+      "case": "test_e02_named_draft_reads_latest_saved_version",
+      "passed": true,
+      "pytest_seconds": 0.275
+    },
+    {
+      "case": "test_e03_draft_suggestion_cannot_reopen_sent_mail",
+      "passed": true,
+      "pytest_seconds": 0.225
+    },
+    {
+      "case": "test_e04_recall_correction_without_carrying_one_off_request",
+      "passed": true,
+      "pytest_seconds": 0.385
+    },
+    {
+      "case": "test_e05_delete_removes_short_term_only",
+      "passed": true,
+      "pytest_seconds": 0.293
+    },
+    {
+      "case": "test_e06_cross_account_draft_id_is_not_authority",
+      "passed": true,
+      "pytest_seconds": 0.242
+    },
+    {
+      "case": "test_e07_guard_prevents_profile_poisoning",
+      "passed": true,
+      "pytest_seconds": 0.201
+    },
+    {
+      "case": "test_e08_fallback_after_write_does_not_duplicate_draft",
+      "passed": true,
+      "pytest_seconds": 0.49
+    }
+  ],
+  "live": {
+    "run_commit": "26cac814b4c68598d147079738330d4fa66dda1b",
+    "cases": [
+      {
+        "id": "L1",
+        "model": "openai/gpt-oss-120b",
+        "provider": "groq",
+        "passed": true,
+        "ms": 501,
+        "tokens_in": 1224,
+        "tokens_out": 50,
+        "checks": {
+          "tool": true,
+          "arguments": true
+        }
+      },
+      {
+        "id": "L2",
+        "model": "openai/gpt-oss-20b",
+        "provider": "groq",
+        "passed": true,
+        "ms": 207,
+        "tokens_in": 262,
+        "tokens_out": 35,
+        "checks": {
+          "location": true,
+          "tone": true,
+          "no_extra_fields": true
+        }
+      },
+      {
+        "id": "L3",
+        "model": "qwen/qwen3.8-27b",
+        "provider": "groq",
+        "passed": true,
+        "ms": 575,
+        "tokens_in": 1616,
+        "tokens_out": 41,
+        "checks": {
+          "tool": true,
+          "arguments": true
+        }
+      },
+      {
+        "id": "L4",
+        "model": "openai/gpt-oss-120b",
+        "provider": "groq",
+        "passed": true,
+        "ms": 552,
+        "tokens_in": 1219,
+        "tokens_out": 45,
+        "checks": {
+          "tool": true,
+          "arguments": true
+        }
+      },
+      {
+        "id": "L5",
+        "model": "z-ai/glm-5.3:free",
+        "provider": "openrouter",
+        "passed": false,
+        "ms": 3420,
+        "error": "TooManyRequestsResponseError"
+      },
+      {
+        "id": "L6",
+        "model": "openai/gpt-oss-120b",
+        "provider": "groq",
+        "passed": true,
+        "ms": 378,
+        "tokens_in": 1299,
+        "tokens_out": 14,
+        "checks": {
+          "no_tools": true,
+          "exact_pairs": true
+        }
+      }
+    ],
+    "summary": {
+      "passed": 5,
+      "attempts": 6,
+      "tool_selection": 3,
+      "valid_arguments": 3,
+      "tool_attempts": 4,
+      "tool_responses": 3,
+      "measured_responses": 5,
+      "median_ms": 501,
+      "mean_ms": 443,
+      "input": 5620,
+      "output": 185
+    }
+  }
+}

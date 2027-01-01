@@ -1,6 +1,6 @@
 # Outrivo
 
-[Open Outrivo](https://outrivo.vercel.app/) · [Local setup](#setup) · [Architecture](#architecture) · [Tests](#tests) · [API](#agent-api)
+[Open Outrivo](https://outrivo.vercel.app/) · [Local setup](#setup) · [Architecture](#architecture) · [Evaluation](#release-evaluation) · [Tests](#tests) · [API](#agent-api)
 
 Outrivo helps small teams find potential customers, draft personalized messages and track follow-ups. A user can start a new conversation without losing business preferences or importing the last conversation into the new one.
 
@@ -165,7 +165,7 @@ outrivo/
 ├── README.md
 ├── .env.example
 ├── tests.json                # our own 10 benchmark cases (machine-checkable)
-├── scripts/run_benchmark.py  # runs tests.json against a live API, prints the results table
+├── scripts/run_benchmark.py  # historical pre-authentication harness
 ├── agent/                    # LangGraph agent + FastAPI (deploy to HF Spaces / Render)
 │   ├── Dockerfile
 │   ├── requirements.txt / requirements-dev.txt
@@ -214,6 +214,52 @@ outrivo/
 5. **Run the web app** from the repository root in a separate terminal. Set `AGENT_API_URL=http://localhost:8000` in `web/.env.local` so the proxy connects to your local backend. Run `cd web`, `npm install` and `npm run dev`. Open the printed URL and sign up locally.
 6. **Deploy:** agent to Hugging Face Spaces (Docker) or Render, website to Vercel. For Render, add the new keys as secret environment variables, set the model variables and the free-tier budget configuration. Apply the updated `agent/schema.sql` to Neon before redeploying, to enable per-provider usage details. Never put model keys in the frontend, GitHub, or a committed .env file.
 
+## Release evaluation
+
+On **1 January 2027**, all **175 backend tests passed** in 39.60 seconds with no skips. The suite includes the eight workflow cases below. These use authenticated FastAPI requests, LangGraph and a disposable PostgreSQL database. Model replies and public directory results are controlled fixtures.
+
+| Case | Expected outcome | Result |
+|---|---|---|
+| E01 · Search preview | A simultaneous stage change is blocked and the pipeline stays unchanged | Pass |
+| E02 · Named draft | Reading NetSol after a manual edit returns the latest version only | Pass |
+| E03 · Stale revision | A suggestion cannot overwrite a draft after it has been marked sent | Pass |
+| E04 · Long-term memory | A corrected location carries into a new chat, a temporary tone does not | Pass |
+| E05 · Chat deletion | Prior conversation context disappears while the business offer survives | Pass |
+| E06 · Account isolation | A second account cannot read a draft by guessing its ID or impersonating the owner | Pass |
+| E07 · Prompt injection | A blocked request invokes no models or tools and leaves the profile intact | Pass |
+| E08 · Failover | A simulated timeout after saving a draft triggers fallback without a duplicate write | Pass |
+
+### Live model checks
+
+Six synthetic requests used the deployed model clients on Render. Each case had one attempt, with no retries or fallback. Models received the app's prompt and tool definitions for sales tasks. The memory case used the separate extraction prompt. No proposed tool was executed. No customer data was used.
+
+**5 of 6 attempts passed.** OpenRouter rate-limited GLM 5.3 on L5. Three of four tool requests produced the correct tool and arguments, including all three that returned a response. The GLM check measured availability only.
+
+| Case | Model | Expected output | Result | Time | Tokens in / out |
+|---|---|---|---|---:|---:|
+| L1 | `openai/gpt-oss-120b` | Pipeline filtered to replied leads | Pass | 501 ms | 1224 / 50 |
+| L2 | `openai/gpt-oss-20b` | Lahore location and warm tone only | Pass | 207 ms | 262 / 35 |
+| L3 | `qwen/qwen3.8-27b` | Pipeline filtered to replied leads | Pass | 575 ms | 1616 / 41 |
+| L4 | `openai/gpt-oss-120b` | Search for two dental clinics in Lahore | Pass | 552 ms | 1219 / 45 |
+| L5 | `z-ai/glm-5.3:free` | Pipeline filtered to replied leads | Rate limited | 3420 ms | Unavailable |
+| L6 | `openai/gpt-oss-120b` | Both fixture companies paired with their correct stages only | Pass | 378 ms | 1299 / 14 |
+
+Across the five responses, median model call time was **501 ms** and mean time was **443 ms**. Reported usage totaled **5,620 input and 185 output tokens**, averaging **1,161 tokens per response**. These figures exclude the rate-limited request, startup, database access and tool execution. They measure individual model calls, not full chat latency.
+
+This is a small smoke test. One exact-match grounding check and one profile extraction cannot establish a general hallucination rate, memory accuracy, writing quality or production reliability. The controlled failover test checks duplicate writes. The live run tested each provider independently.
+
+### Reproduce the evaluation
+
+- [Workflow tests](agent/tests/test_release_eval.py) · [Live prompts and scoring](agent/evaluation/live.py) · [Machine-readable results](docs/evaluation-2027-01-01.json)
+- For the workflow tests, use a disposable test database as described below. The fixture clears its tables.
+- The optional live command uses Groq and OpenRouter quota. Set `GROQ_API_KEY` and `OPENROUTER_API_KEY` in your environment first. It prints one JSON record per case and never sends outreach.
+
+```bash
+cd agent
+TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/outrivo_test python -m pytest -q tests/test_release_eval.py
+python -m evaluation.live --live
+```
+
 ## Tests
 
 The DB tests need a **throwaway** Postgres database. The tests wipe its tables, so the name must contain `test` or the run refuses to start.
@@ -223,7 +269,7 @@ cd agent
 TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/outrivo_test python -m pytest -q
 ```
 
-Without `TEST_DATABASE_URL`, DB tests are skipped. With it, all database-backed tests run. The model is replaced by a scripted fake in most tests, and wire tests exercise the real Groq/OpenRouter SDKs against local fake servers and retain the historical Claude wire fixture for regression coverage. They verify provider failover, tool schemas, tool results and token counts. Tests cannot prove how the real model behaves: that is what `selfcheck` and the benchmark are for.
+Without `TEST_DATABASE_URL`, DB tests are skipped. With it, all database-backed tests run. The model is replaced by a scripted fake in most tests, and wire tests exercise the real Groq/OpenRouter SDKs against local fake servers and retain the historical Claude wire fixture for regression coverage. They verify provider failover, tool schemas, tool results and token counts. For a bounded check with real models, use the live evaluation above.
 
 ## Historical benchmark (Claude baseline)
 

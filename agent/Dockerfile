@@ -6,7 +6,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
-COPY evaluation ./evaluation
 
 # Hugging Face Spaces expects port 7860. Render sets $PORT.
 ENV PORT=7860
